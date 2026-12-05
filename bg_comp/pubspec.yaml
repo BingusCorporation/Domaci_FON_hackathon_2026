@@ -1,0 +1,32 @@
+name: marathon_app
+description: Marathon helper app - register, scan bib, compete.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Firebase (free Spark plan)
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  # Location, steps, background
+  geolocator: ^13.0.1
+  pedometer: ^4.0.2
+  flutter_foreground_task: ^8.14.0
+  permission_handler: ^11.3.1
+  # Camera + on-device OCR (free, no API key)
+  image_picker: ^1.1.2
+  google_mlkit_text_recognition: ^0.14.0
+  # Storage
+  flutter_secure_storage: ^9.2.2   # Android Keystore-backed
+  sqflite: ^2.3.3+1                # local DB
+  path: ^1.9.0
+  # State
+  provider: ^6.1.2
+
+flutter:
+  uses-material-design: true
