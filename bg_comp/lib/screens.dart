@@ -1,12 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import 'services.dart';
 
 const _avatars = ['🦊', '🐢', '🐇', '🦁', '🐺', '🦄', '🐼', '🐯'];
-String avatarFor(String bib) => _avatars[(int.tryParse(bib) ?? 0) % _avatars.length];
+String avatarFor(Object? bib) => _avatars[(int.tryParse('$bib') ?? 0) % _avatars.length];
 
 // ───────────── Auth ─────────────
 class AuthScreen extends StatefulWidget {
@@ -41,14 +44,9 @@ class _AuthScreenState extends State<AuthScreen> {
                 const Text('🏃‍♂️🏅', style: TextStyle(fontSize: 56)),
                 const SizedBox(height: 16),
                 TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email')),
-                TextField(
-                    controller: _pw,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password')),
+                TextField(controller: _pw, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
                 if (_err != null)
-                  Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(_err!, style: const TextStyle(color: Colors.red))),
+                  Padding(padding: const EdgeInsets.all(8), child: Text(_err!, style: const TextStyle(color: Colors.red))),
                 const SizedBox(height: 16),
                 FilledButton(onPressed: _submit, child: Text(_signup ? 'Create account' : 'Log in')),
                 TextButton(
@@ -61,7 +59,7 @@ class _AuthScreenState extends State<AuthScreen> {
       );
 }
 
-// ───────────── Home with tabs ─────────────
+// ───────────── Home ─────────────
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -70,130 +68,498 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _i = 0;
+
+  late final TrackingService _tracking;
+
+  @override
+  void initState() {
+    super.initState();
+    _tracking = context.read<TrackingService>();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _init());
+  }
+
+  @override
+  void dispose() {
+    _tracking.detachRace();
+    super.dispose();
+  }
+
+  Future<void> _init() async {
+    await _askPermissions(); // permissions first, so an auto-start never clashes with the dialog
+    if (mounted) _tracking.attachRace();
+  }
+
+  Future<void> _askPermissions() async {
+    if (await Permission.location.isGranted) return;
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Permissions'),
+        content: const Text('To pace your run the app needs:\n\n'
+            '📍 Location – GPS distance and route map\n'
+            '👟 Physical activity – step counter\n'
+            '🔔 Notifications – keeps tracking alive in the background\n'
+            '📷 Camera – scan your race number'),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Continue'))],
+      ),
+    );
+    await Perms.requestAll();
+  }
+  late final Stream<Map<String, dynamic>?> _profile = Backend.profileStream();
+
   @override
   Widget build(BuildContext context) {
-    const pages = [RaceTab(), ScanTab(), BoardTab()];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Marathon Buddy'), actions: [
-        IconButton(icon: const Icon(Icons.logout), onPressed: Backend.signOut),
-      ]),
-      body: pages[_i],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _i,
-        onDestinationSelected: (v) => setState(() => _i = v),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.directions_run), label: 'Race'),
-          NavigationDestination(icon: Icon(Icons.camera_alt), label: 'Scan bib'),
-          NavigationDestination(icon: Icon(Icons.emoji_events), label: 'Podium'),
-        ],
-      ),
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: _profile,
+      builder: (context, snap) {
+        final loading = snap.connectionState == ConnectionState.waiting;
+        final profile = snap.data;
+        final pages = [
+          const RaceTab(),
+          loading ? const Center(child: CircularProgressIndicator()) : AccountTab(profile: profile),
+          const BoardTab(),
+        ];
+        return Scaffold(
+          appBar: AppBar(title: const Text('Marathon Buddy'), actions: [
+            if (Backend.isAdmin)
+              IconButton(
+                  tooltip: 'Upload official results',
+                  icon: const Icon(Icons.cloud_upload),
+                  onPressed: () => showDialog(context: context, builder: (_) => const _SeedDialog())),
+            IconButton(icon: const Icon(Icons.logout), onPressed: Backend.signOut),
+          ]),
+          body: pages[_i],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _i,
+            onDestinationSelected: (v) => setState(() => _i = v),
+            destinations: [
+              const NavigationDestination(icon: Icon(Icons.directions_run), label: 'Pacer'),
+              NavigationDestination(
+                  icon: Icon(profile == null ? Icons.how_to_reg : Icons.account_circle),
+                  label: profile == null ? 'Register' : 'Account'),
+              const NavigationDestination(icon: Icon(Icons.emoji_events), label: 'Podium'),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-// ───────────── Race tab ─────────────
+class _SeedDialog extends StatefulWidget {
+  const _SeedDialog();
+  @override
+  State<_SeedDialog> createState() => _SeedDialogState();
+}
+
+class _SeedDialogState extends State<_SeedDialog> {
+  String _log = 'Uploading official results…';
+  bool _done = false;
+  @override
+  void initState() {
+    super.initState();
+    Backend.seed((m) {
+      if (mounted) setState(() => _log = m);
+    }).then((_) => mounted ? setState(() => _done = true) : null).catchError((e) {
+      if (mounted) setState(() { _log = 'Failed: $e\n(Check firestore.rules + admin email)'; _done = true; });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Seed Firestore'),
+        content: Text(_log),
+        actions: [if (_done) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      );
+}
+
+// ───────────── Pacer tab ─────────────
 class RaceTab extends StatelessWidget {
   const RaceTab({super.key});
   @override
   Widget build(BuildContext context) {
     final t = context.watch<TrackingService>();
-    return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('${(t.distanceM / 1000).toStringAsFixed(2)} km',
-            style: Theme.of(context).textTheme.displayMedium),
-        Text('${t.steps} steps', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 24),
+    final km = t.distanceM / 1000;
+    final pace = km > 0.05 ? fmtTime((t.elapsed / km).round()).substring(3) : '--:--';
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Center(child: Text(fmtTime(t.elapsed), style: Theme.of(context).textTheme.displayLarge)),
+      const SizedBox(height: 8),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        _Stat('${km.toStringAsFixed(2)}', 'km'),
+        _Stat(pace, 'min/km'),
+        _Stat('${t.steps}', 'steps'),
+      ]),
+      const SizedBox(height: 12),
+      RunMap(t.route),
+      const SizedBox(height: 12),
+      if (t.error != null)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t.error!, style: const TextStyle(color: Colors.red))),
+      _RaceStatus(t),
+      const SizedBox(height: 8),
+      if (Backend.isAdmin)
         FilledButton.icon(
-          icon: Icon(t.running ? Icons.stop : Icons.play_arrow),
-          label: Text(t.running ? 'Finish' : 'Start race'),
-          onPressed: t.running ? t.stop : t.start,
+          icon: Icon(t.race.state == 'running' ? Icons.stop : Icons.flag),
+          label: Text(t.race.state == 'running' ? 'End race for everyone' : 'Start race for everyone'),
+          onPressed: () => t.race.state == 'running' ? Backend.endRace() : Backend.startRace(),
         ),
+      if (t.race.state == 'running' && t.state == RunState.idle)
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.directions_run),
+          label: const Text('Join race'),
+          onPressed: t.start,
+        ),
+      if (t.state == RunState.starting) const Center(child: CircularProgressIndicator()),
+      if (t.running)
+        OutlinedButton.icon(icon: const Icon(Icons.stop), label: const Text('Finish my run'), onPressed: t.stop),
+      const SizedBox(height: 8),
+      const Text('This time is just your pacer. Podium places use the official results.',
+          textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+      if (t.running && t.profile == null)
+        const Padding(
+            padding: EdgeInsets.only(top: 16),
+            child: Text('Register your race number to see rivals and save your stats.', textAlign: TextAlign.center)),
+      if (t.running && t.rivalsOn) _RivalsCard(t),
+    ]);
+  }
+}
+
+class _RaceStatus extends StatelessWidget {
+  final TrackingService t;
+  const _RaceStatus(this.t);
+  @override
+  Widget build(BuildContext context) {
+    final txt = switch (t.race.state) {
+      'running' => '🟢 Race is live',
+      'finished' => '🏁 Race finished',
+      _ => '🟡 Waiting for the organizer to start the race…',
+    };
+    return Center(child: Text(txt, style: Theme.of(context).textTheme.titleMedium));
+  }
+}
+
+class _Stat extends StatelessWidget {
+  final String v, l;
+  const _Stat(this.v, this.l);
+  @override
+  Widget build(BuildContext c) => Column(children: [
+        Text(v, style: Theme.of(c).textTheme.headlineMedium),
+        Text(l, style: Theme.of(c).textTheme.bodySmall),
+      ]);
+}
+
+class _RivalsCard extends StatelessWidget {
+  final TrackingService t;
+  const _RivalsCard(this.t);
+  @override
+  Widget build(BuildContext context) {
+    final total = t.pacer!.finishers.length + 1;
+    return Card(
+      margin: const EdgeInsets.only(top: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t.distanceM < 100 ? 'Rivals appear after 100 m…' : '📍 You would be #${t.aheadCount + 1} of $total finishers',
+              style: Theme.of(context).textTheme.titleMedium),
+          if (t.nextAhead != null)
+            ListTile(
+              dense: true,
+              leading: Text(avatarFor(t.nextAhead!.bib), style: const TextStyle(fontSize: 24)),
+              title: Text('Chase: ${t.nextAhead!.name}'),
+              subtitle: Text('#${t.nextAhead!.bib} · ${fmtTime(t.nextAhead!.secs)} · ${t.gapAhead.round()} m ahead'),
+            ),
+          if (t.nextBehind != null)
+            ListTile(
+              dense: true,
+              leading: Text(avatarFor(t.nextBehind!.bib), style: const TextStyle(fontSize: 24)),
+              title: Text('Behind you: ${t.nextBehind!.name}'),
+              subtitle: Text('#${t.nextBehind!.bib} · ${fmtTime(t.nextBehind!.secs)} · ${t.gapBehind.round()} m back'),
+            ),
+          if (t.feed.isNotEmpty) const Divider(),
+          for (final f in t.feed) Text(f),
+        ]),
+      ),
+    );
+  }
+}
+
+// ───────────── Run map (flutter_map + OpenStreetMap) ─────────────
+class RunMap extends StatefulWidget {
+  final List<LatLng> route;
+  const RunMap(this.route, {super.key});
+  @override
+  State<RunMap> createState() => _RunMapState();
+}
+
+class _RunMapState extends State<RunMap> {
+  final _c = MapController();
+  bool _ready = false;
+
+  @override
+  void didUpdateWidget(RunMap old) {
+    super.didUpdateWidget(old);
+    if (_ready && widget.route.isNotEmpty) _c.move(widget.route.last, _c.camera.zoom);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = widget.route.isEmpty ? null : widget.route.last;
+    return SizedBox(
+      height: 260,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: FlutterMap(
+          mapController: _c,
+          options: MapOptions(
+            initialCenter: last ?? const LatLng(44.8125, 20.4612), // Belgrade until first GPS fix
+            initialZoom: last == null ? 12 : 16,
+            onMapReady: () => _ready = true,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'Domacki.hack',
+            ),
+            if (widget.route.length > 1)
+              PolylineLayer(polylines: [
+                Polyline(points: widget.route, strokeWidth: 5, color: Colors.deepOrange),
+              ]),
+            if (last != null)
+              MarkerLayer(markers: [
+                Marker(
+                    point: last,
+                    width: 40,
+                    height: 40,
+                    child: const Icon(Icons.directions_run, color: Colors.blue, size: 32)),
+              ]),
+            const RichAttributionWidget(
+                attributions: [TextSourceAttribution('© OpenStreetMap contributors')]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────── Register / Account tab ─────────────
+bool _isVerified(Map<String, dynamic> p) =>
+    p['verified'] == true || (p['verified'] == null && p['bib'] != null);
+
+class AccountTab extends StatefulWidget {
+  final Map<String, dynamic>? profile;
+  const AccountTab({super.key, required this.profile});
+  @override
+  State<AccountTab> createState() => _AccountTabState();
+}
+
+class _AccountTabState extends State<AccountTab> {
+  final _name = TextEditingController();
+  final _bib = TextEditingController();
+  String _phase = 'before';
+  String? _error;
+  bool _busy = false;
+
+  Future<void> _scan() async {
+    await Permission.camera.request();
+    final f = await ImagePicker().pickImage(source: ImageSource.camera);
+    if (f == null) return;
+    final (bib, raw) = await Ocr.readBib(f.path);
+    if (bib != null) {
+      _bib.text = bib;
+      await LocalDb.saveScan(bib, raw);
+    }
+    setState(() => _error = bib == null ? 'No number found. Try again or type it.' : null);
+  }
+
+  Future<void> _submit(String name, String bib, String phase) async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      await Backend.register(name, bib, phase); // profile stream switches the view automatically
+      _bib.clear();
+    } on RegisterException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = 'Something went wrong: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _err() => _error == null
+      ? const SizedBox.shrink()
+      : Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Colors.red)));
+
+  Widget _bibRow(String label) => Row(children: [
+        Expanded(
+            child: TextField(
+                controller: _bib,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: label))),
+        IconButton(icon: const Icon(Icons.camera_alt), onPressed: _scan),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.profile;
+    if (p == null) return _registerForm();
+    return _isVerified(p) ? _infoView(p) : _pendingView(p);
+  }
+
+  // ── 1) Not registered yet ──
+  Widget _registerForm() {
+    final before = _phase == 'before';
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: 'before', label: Text('Before race')),
+          ButtonSegment(value: 'after', label: Text('After race')),
+        ],
+        selected: {_phase},
+        onSelectionChanged: (s) => setState(() { _phase = s.first; _error = null; }),
+      ),
+      const SizedBox(height: 16),
+      Text(
+        before
+            ? 'Just tell us your name. After the race you can add your race number in the Account tab to claim your official result.'
+            : 'Enter your name and race number exactly as in the official results.',
+        style: Theme.of(context).textTheme.bodyMedium,
+      ),
+      TextField(controller: _name, decoration: const InputDecoration(labelText: 'First name and surname')),
+      if (!before) _bibRow('Race number'),
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: _busy ? null : () => _submit(_name.text, before ? '' : _bib.text, _phase),
+        child: Text(_busy ? 'Checking…' : 'Register'),
+      ),
+      _err(),
+    ]);
+  }
+
+  // ── 2) Registered before the race, number not added yet ──
+  Widget _pendingView(Map<String, dynamic> p) {
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Card(
+        child: ListTile(
+          leading: const Text('🏃', style: TextStyle(fontSize: 36)),
+          title: Text('${p['name']}'),
+          subtitle: const Text('⏳ Pre-race registration · waiting for race number'),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const Text('When the official results are published, add your race number to verify '
+          'your name and claim your place on the podium.'),
+      _bibRow('Race number'),
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: _busy
+            ? null
+            : () {
+                if (_bib.text.trim().isEmpty) {
+                  setState(() => _error = 'Enter your race number.');
+                  return;
+                }
+                _submit('${p['name']}', _bib.text, '${p['phase'] ?? 'before'}');
+              },
+        child: Text(_busy ? 'Checking…' : 'Verify with race number'),
+      ),
+      _err(),
+      _appStats(p),
+    ]);
+  }
+
+  // ── 3) Verified: just show everything ──
+  Widget _infoView(Map<String, dynamic> p) {
+    final fin = p['chipSeconds'] != null;
+    final g = p['gender'] == 'F' ? 'Women' : 'Men';
+    const statusText = {'DNF': 'Did not finish', 'DSQ': 'Disqualified', 'DNS': 'Did not start', 'FIN': 'Finished'};
+    Widget row(String l, String v) => ListTile(dense: true, title: Text(l), trailing: Text(v, style: const TextStyle(fontWeight: FontWeight.bold)));
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Card(
+        child: Column(children: [
+          ListTile(
+            leading: Text(avatarFor(p['bib']), style: const TextStyle(fontSize: 40)),
+            title: Text('${p['name']}', style: Theme.of(context).textTheme.titleLarge),
+            subtitle: Text('✅ Verified · #${p['bib']} · ${p['nat'] ?? ''}'),
+          ),
+          const Divider(height: 1),
+          row('Status', statusText['${p['status']}'] ?? '${p['status']}'),
+          if (fin) ...[
+            row('Official time (chip)', '${p['chipTime']}'),
+            row('Gun time', '${p['gunTime']}'),
+            row('Overall place', '#${p['overallPlace']}'),
+            row('$g place', '#${p['place']}'),
+          ],
+          row('Registered', p['phase'] == 'after' ? 'After the race' : 'Before the race'),
+        ]),
+      ),
+      _appStats(p),
+    ]);
+  }
+
+  Widget _appStats(Map<String, dynamic> p) {
+    final d = (p['distanceM'] ?? 0) as num;
+    if (d <= 0) return const SizedBox.shrink();
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Column(children: [
+        const ListTile(dense: true, title: Text('Your pacer stats (from the app)')),
+        ListTile(dense: true, title: const Text('Distance'), trailing: Text('${(d / 1000).toStringAsFixed(2)} km')),
+        ListTile(dense: true, title: const Text('Steps'), trailing: Text('${p['steps'] ?? 0}')),
+        ListTile(dense: true, title: const Text('Time'), trailing: Text(fmtTime((p['appSeconds'] ?? 0) as int))),
       ]),
     );
   }
 }
 
-// ───────────── Scan + register tab ─────────────
-class ScanTab extends StatefulWidget {
-  const ScanTab({super.key});
-  @override
-  State<ScanTab> createState() => _ScanTabState();
-}
-
-class _ScanTabState extends State<ScanTab> {
-  final _name = TextEditingController();
-  final _bib = TextEditingController();
-  String _phase = 'before';
-  String _raw = '';
-
-  Future<void> _scan() async {
-    await Perms.requestAll();
-    final f = await ImagePicker().pickImage(source: ImageSource.camera);
-    if (f == null) return;
-    final (bib, raw) = await Ocr.readBib(f.path);
-    setState(() {
-      _raw = raw;
-      if (bib != null) _bib.text = bib;
-    });
-    if (bib != null) await LocalDb.saveScan(bib, raw);
-  }
-
-  Future<void> _register() async {
-    await Backend.register(_name.text.trim(), _bib.text.trim(), _phase);
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Registered! 🎉')));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name')),
-        Row(children: [
-          Expanded(
-              child: TextField(
-                  controller: _bib,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Race number'))),
-          IconButton(icon: const Icon(Icons.camera_alt), onPressed: _scan),
-        ]),
-        const SizedBox(height: 12),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'before', label: Text('Before race')),
-            ButtonSegment(value: 'after', label: Text('After race')),
-          ],
-          selected: {_phase},
-          onSelectionChanged: (s) => setState(() => _phase = s.first),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _register, child: const Text('Register')),
-        if (_raw.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text('OCR text:\n$_raw')),
-      ]);
-}
-
-// ───────────── Leaderboard / podium ─────────────
-class BoardTab extends StatelessWidget {
+// ───────────── Podium (official times) ─────────────
+class BoardTab extends StatefulWidget {
   const BoardTab({super.key});
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: Backend.leaderboard(),
-        builder: (c, s) {
-          if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final docs = s.data!.docs;
-          const medals = ['🥇', '🥈', '🥉'];
-          return ListView.builder(
-            itemCount: docs.length,
-            itemBuilder: (_, i) {
-              final d = docs[i].data();
-              return ListTile(
-                leading: Text(i < 3 ? medals[i] : '${i + 1}', style: const TextStyle(fontSize: 28)),
-                title: Text('${avatarFor('${d['bib']}')} ${d['name'] ?? '?'}  #${d['bib'] ?? '-'}'),
-                subtitle: Text('${d['steps'] ?? 0} steps'),
-                trailing: Text('${((d['distanceM'] ?? 0) / 1000).toStringAsFixed(2)} km'),
+  State<BoardTab> createState() => _BoardTabState();
+}
+
+class _BoardTabState extends State<BoardTab> {
+  String _g = 'ALL';
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'ALL', label: Text('All')),
+              ButtonSegment(value: 'F', label: Text('Women')),
+              ButtonSegment(value: 'M', label: Text('Men')),
+            ],
+            selected: {_g},
+            onSelectionChanged: (s) => setState(() => _g = s.first),
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: Backend.leaderboard(),
+            builder: (c, s) {
+              if (s.hasError) return Center(child: Text('Error: ${s.error}'));
+              if (!s.hasData) return const Center(child: CircularProgressIndicator());
+              final docs = s.data!.docs.map((d) => d.data()).where((d) => _g == 'ALL' || d['gender'] == _g).toList();
+              if (docs.isEmpty) return const Center(child: Text('No verified runners yet 🏁'));
+              const medals = ['🥇', '🥈', '🥉'];
+              return ListView.builder(
+                itemCount: docs.length,
+                itemBuilder: (_, i) {
+                  final d = docs[i];
+                  final app = (d['distanceM'] ?? 0) > 0
+                      ? '  ·  app: ${((d['distanceM'] as num) / 1000).toStringAsFixed(1)} km, ${d['steps'] ?? 0} steps'
+                      : '';
+                  return ListTile(
+                    leading: Text(i < 3 ? medals[i] : '${i + 1}', style: const TextStyle(fontSize: 28)),
+                    title: Text('${avatarFor(d['bib'])} ${d['name']}  #${d['bib']}'),
+                    subtitle: Text('Official #${d['overallPlace']} overall · #${d['place']} ${d['gender'] == 'F' ? 'W' : 'M'}$app'),
+                    trailing: Text('${d['chipTime']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  );
+                },
               );
             },
-          );
-        },
-      );
+          ),
+        ),
+      ]);
 }

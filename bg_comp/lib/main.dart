@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:provider/provider.dart';
 
 import 'screens.dart';
@@ -10,6 +11,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Needs android/app/google-services.json (see setup steps).
   await Firebase.initializeApp();
+  FlutterForegroundTask.initCommunicationPort(); // required by flutter_foreground_task v8
   TrackingService.initForegroundTask();
   runApp(
     ChangeNotifierProvider(

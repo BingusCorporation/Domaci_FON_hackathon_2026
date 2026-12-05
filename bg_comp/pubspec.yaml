@@ -27,6 +27,11 @@ dependencies:
   path: ^1.9.0
   # State
   provider: ^6.1.2
+  # Map (OpenStreetMap tiles, free, no API key)
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/results.json
