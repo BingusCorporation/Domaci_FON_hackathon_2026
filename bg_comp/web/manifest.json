@@ -1,11 +1,11 @@
 {
-    "name": "bg_comp",
-    "short_name": "bg_comp",
+    "name": "Marathoner",
+    "short_name": "Marathoner",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F2F8F7",
+    "theme_color": "#087F8C",
+    "description": "Your marathon pacing companion.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

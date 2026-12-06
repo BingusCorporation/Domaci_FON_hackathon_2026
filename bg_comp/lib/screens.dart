@@ -1,18 +1,21 @@
 import 'dart:math' show max;
+import 'dart:ui' show ImageFilter;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' hide Path;
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import 'services.dart';
 
 const _avatars = ['🦊', '🐢', '🐇', '🦁', '🐺', '🦄', '🐼', '🐯'];
-String avatarFor(Object? bib) => _avatars[(int.tryParse('$bib') ?? 0) % _avatars.length];
+String avatarFor(Object? bib) =>
+    _avatars[(int.tryParse('$bib') ?? 0) % _avatars.length];
 
 // ───────────── Auth ─────────────
 class AuthScreen extends StatefulWidget {
@@ -39,27 +42,364 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: SingleChildScrollView(
-              child: Column(children: [
-                const Text('🏃‍♂️🏅', style: TextStyle(fontSize: 56)),
-                const SizedBox(height: 16),
-                TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email')),
-                TextField(controller: _pw, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-                if (_err != null)
-                  Padding(padding: const EdgeInsets.all(8), child: Text(_err!, style: const TextStyle(color: Colors.red))),
-                const SizedBox(height: 16),
-                FilledButton(onPressed: _submit, child: Text(_signup ? 'Create account' : 'Log in')),
-                TextButton(
-                    onPressed: () => setState(() => _signup = !_signup),
-                    child: Text(_signup ? 'Have an account? Log in' : 'New here? Sign up')),
-              ]),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5),
+                child: Image.asset('assets/bgmaraton.jpeg', fit: BoxFit.cover),
+              ),
+            ),
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.fromRGBO(2, 64, 54, 0.20),
+                      Color.fromRGBO(4, 48, 77, 0.42),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 18),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 13),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Color(0x44002F3A),
+                                  blurRadius: 16,
+                                  offset: Offset(0, 7)),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _bubble(const Color(0xFF087F5B), 9),
+                                  const SizedBox(height: 7),
+                                  _bubble(const Color(0xFF147FC1), 6),
+                                ],
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ShaderMask(
+                                      blendMode: BlendMode.srcIn,
+                                      shaderCallback: (bounds) =>
+                                          const LinearGradient(
+                                        begin: Alignment.centerLeft,
+                                        end: Alignment.centerRight,
+                                        colors: [
+                                          Color(0xFF087F5B),
+                                          Color(0xFF147FC1)
+                                        ],
+                                      ).createShader(bounds),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'MARATHONER',
+                                          style: GoogleFonts.barlowCondensed(
+                                            color: Colors.white,
+                                            fontSize: 46,
+                                            fontWeight: FontWeight.w900,
+                                            fontStyle: FontStyle.italic,
+                                            letterSpacing: 2.4,
+                                            height: 0.95,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                            width: 18,
+                                            height: 3,
+                                            color: const Color(0xFF087F5B)),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'RUN FOR GLORY',
+                                          style: GoogleFonts.barlowCondensed(
+                                            color: const Color(0xFF0B5F5A),
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            fontStyle: FontStyle.italic,
+                                            letterSpacing: 4,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                            width: 18,
+                                            height: 3,
+                                            color: const Color(0xFF147FC1)),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _bubble(const Color(0xFF147FC1), 6),
+                                  const SizedBox(height: 7),
+                                  _bubble(const Color(0xFF087F5B), 9),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Card(
+                          color: Colors.white,
+                          elevation: 8,
+                          shadowColor: const Color(0x55002F3A),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextField(
+                                    controller: _email,
+                                    decoration: const InputDecoration(
+                                        labelText: 'Email')),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _pw,
+                                  obscureText: true,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Password'),
+                                ),
+                                if (_err != null)
+                                  Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(_err!,
+                                        style:
+                                            const TextStyle(color: Colors.red)),
+                                  ),
+                                const SizedBox(height: 16),
+                                FilledButton(
+                                  onPressed: _submit,
+                                  child: Text(
+                                      _signup ? 'CREATE ACCOUNT' : 'LOG IN'),
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => _signup = !_signup),
+                                  child: Text(_signup
+                                      ? 'Have an account? Log in'
+                                      : 'New here? Sign up'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _bubble(Color color, double size) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          shape: BoxShape.circle,
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+      );
+}
+
+// ───────────── Racing top bar ─────────────
+class RaceAppBar extends StatelessWidget implements PreferredSizeWidget {
+  final List<Widget> actions;
+  const RaceAppBar({super.key, this.actions = const []});
+
+  @override
+  Size get preferredSize => const Size.fromHeight(68);
+
+  @override
+  Widget build(BuildContext context) {
+    final live = context.select<TrackingService, bool>((t) => t.race.state == 'running');
+    final top = MediaQuery.of(context).padding.top;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFF066B4D), Color(0xFF087F5B), Color(0xFF087FA3), Color(0xFF0A6C94)],
+        ),
+        boxShadow: [BoxShadow(color: Color(0x55002F3A), blurRadius: 12, offset: Offset(0, 4))],
+      ),
+      child: Stack(children: [
+        const Positioned.fill(child: CustomPaint(painter: _SpeedStripes())),
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(14, top, 6, 7),
+            child: Row(children: [
+              Transform.rotate(
+                angle: -0.12,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 6, offset: Offset(0, 2))],
+                  ),
+                  child: const Icon(Icons.directions_run, color: Color(0xFF087F5B), size: 26),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'MARATHONER',
+                style: GoogleFonts.barlowCondensed(
+                  color: Colors.white,
+                  fontSize: 29,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: 2,
+                  shadows: const [Shadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))],
+                ),
+              ),
+              if (live)
+                Container(
+                  margin: const EdgeInsets.only(left: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: const Color(0xFFE5383B), borderRadius: BorderRadius.circular(6)),
+                  child: Text('● LIVE',
+                      style: GoogleFonts.barlowCondensed(
+                          color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+                ),
+              const Spacer(),
+              ...actions,
+            ]),
+          ),
+        ),
+        const Positioned(left: 0, right: 0, bottom: 0, height: 7, child: CustomPaint(painter: _CheckerStrip())),
+      ]),
+    );
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _BarButton({required this.icon, required this.tooltip, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Tooltip(
+          message: tooltip,
+          child: Material(
+            color: const Color(0x2EFFFFFF),
+            shape: const CircleBorder(side: BorderSide(color: Color(0x44FFFFFF))),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Padding(padding: const EdgeInsets.all(9), child: Icon(icon, color: Colors.white, size: 20)),
             ),
           ),
         ),
       );
+}
+
+/// slanted "speed lines" on the bar
+class _SpeedStripes extends CustomPainter {
+  const _SpeedStripes();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0x14FFFFFF);
+    for (var i = 0; i < 4; i++) {
+      final x = size.width * (0.38 + i * 0.17);
+      canvas.drawPath(
+          Path()
+            ..moveTo(x, 0)
+            ..lineTo(x + 26, 0)
+            ..lineTo(x - 22, size.height)
+            ..lineTo(x - 48, size.height)
+            ..close(),
+          paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+/// finish-line checker strip along the bottom edge of the bar
+class _CheckerStrip extends CustomPainter {
+  const _CheckerStrip();
+  @override
+  void paint(Canvas canvas, Size size) {
+    const q = 7.0;
+    final white = Paint()..color = const Color(0xF2FFFFFF);
+    final dark = Paint()..color = const Color(0xFF063B33);
+    var i = 0;
+    for (var x = 0.0; x < size.width; x += q, i++) {
+      canvas.drawRect(Rect.fromLTWH(x, 0, q, size.height), i.isEven ? white : dark);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+/// Light green ⟷ light blue diagonal bands for the app background
+class DiagonalBackground extends StatelessWidget {
+  final Widget child;
+  const DiagonalBackground({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox.expand(child: CustomPaint(painter: const _DiagonalBands(), child: child));
+}
+
+class _DiagonalBands extends CustomPainter {
+  const _DiagonalBands();
+  @override
+  void paint(Canvas canvas, Size size) {
+    const band = 110.0; // size of one band step in px (45° direction)
+    final rect = Offset.zero & size;
+    final shader = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment(2 * band / size.width - 1, 2 * band / size.height - 1),
+      colors: const [Color(0xFFD6F1E3), Color(0xFFD6F1E3), Color(0xFFD2EAF7), Color(0xFFD2EAF7)],
+      stops: const [0.0, 0.3, 0.7, 1.0],
+      tileMode: TileMode.mirror, // green → blue → green → blue …
+    ).createShader(rect);
+    canvas.drawRect(rect, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
 }
 
 // ───────────── Home ─────────────
@@ -89,7 +429,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _init() async {
     try {
-      await Backend.ensureAccount(); // makes sure everyone has a unique friend ID
+      await Backend
+          .ensureAccount(); // makes sure everyone has a unique friend ID
     } catch (e) {
       debugPrint('ensureAccount: $e');
     }
@@ -109,11 +450,15 @@ class _HomeScreenState extends State<HomeScreen> {
             '👟 Physical activity – step counter\n'
             '🔔 Notifications – keeps tracking alive in the background\n'
             '📷 Camera – scan your race number'),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Continue'))],
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c), child: const Text('Continue'))
+        ],
       ),
     );
     await Perms.requestAll();
   }
+
   late final Stream<Map<String, dynamic>?> _profile = Backend.profileStream();
 
   @override
@@ -125,30 +470,38 @@ class _HomeScreenState extends State<HomeScreen> {
         final profile = snap.data;
         final pages = [
           const RaceTab(),
-          loading ? const Center(child: CircularProgressIndicator()) : AccountTab(profile: profile),
+          loading
+              ? const Center(child: CircularProgressIndicator())
+              : AccountTab(profile: profile),
           const FriendsTab(),
           const BoardTab(),
         ];
         return Scaffold(
-          appBar: AppBar(title: const Text('Marathon Buddy'), actions: [
+          appBar: RaceAppBar(actions: [
             if (Backend.isAdmin)
-              IconButton(
-                  tooltip: 'Upload official results',
-                  icon: const Icon(Icons.cloud_upload),
-                  onPressed: () => showDialog(context: context, builder: (_) => const _SeedDialog())),
-            IconButton(icon: const Icon(Icons.logout), onPressed: Backend.signOut),
+              _BarButton(
+                icon: Icons.cloud_upload,
+                tooltip: 'Upload official results',
+                onTap: () => showDialog(context: context, builder: (_) => const _SeedDialog()),
+              ),
+            _BarButton(icon: Icons.logout, tooltip: 'Log out', onTap: Backend.signOut),
           ]),
-          body: pages[_i],
+          body: DiagonalBackground(child: pages[_i]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _i,
             onDestinationSelected: (v) => setState(() => _i = v),
             destinations: [
-              const NavigationDestination(icon: Icon(Icons.directions_run), label: 'Pacer'),
+              const NavigationDestination(
+                  icon: Icon(Icons.directions_run), label: 'Pacer'),
               NavigationDestination(
-                  icon: Icon(profile == null ? Icons.how_to_reg : Icons.account_circle),
+                  icon: Icon(profile == null
+                      ? Icons.how_to_reg
+                      : Icons.account_circle),
                   label: profile == null ? 'Register' : 'Account'),
-              const NavigationDestination(icon: Icon(Icons.group), label: 'Friends'),
-              const NavigationDestination(icon: Icon(Icons.emoji_events), label: 'Podium'),
+              const NavigationDestination(
+                  icon: Icon(Icons.group), label: 'Friends'),
+              const NavigationDestination(
+                  icon: Icon(Icons.emoji_events), label: 'Podium'),
             ],
           ),
         );
@@ -171,8 +524,14 @@ class _SeedDialogState extends State<_SeedDialog> {
     super.initState();
     Backend.seed((m) {
       if (mounted) setState(() => _log = m);
-    }).then((_) => mounted ? setState(() => _done = true) : null).catchError((e) {
-      if (mounted) setState(() { _log = 'Failed: $e\n(Check firestore.rules + admin email)'; _done = true; });
+    })
+        .then((_) => mounted ? setState(() => _done = true) : null)
+        .catchError((e) {
+      if (mounted)
+        setState(() {
+          _log = 'Failed: $e\n(Check firestore.rules + admin email)';
+          _done = true;
+        });
     });
   }
 
@@ -180,7 +539,12 @@ class _SeedDialogState extends State<_SeedDialog> {
   Widget build(BuildContext context) => AlertDialog(
         title: const Text('Seed Firestore'),
         content: Text(_log),
-        actions: [if (_done) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+        actions: [
+          if (_done)
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'))
+        ],
       );
 }
 
@@ -191,9 +555,12 @@ class RaceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.watch<TrackingService>();
     final km = t.distanceM / 1000;
-    final pace = km > 0.05 ? fmtTime((t.elapsed / km).round()).substring(3) : '--:--';
+    final pace =
+        km > 0.05 ? fmtTime((t.elapsed / km).round()).substring(3) : '--:--';
     return ListView(padding: const EdgeInsets.all(16), children: [
-      Center(child: Text(fmtTime(t.elapsed), style: Theme.of(context).textTheme.displayLarge)),
+      Center(
+          child: Text(fmtTime(t.elapsed),
+              style: Theme.of(context).textTheme.displayLarge)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         _Stat('${km.toStringAsFixed(2)}', 'km'),
@@ -206,14 +573,20 @@ class RaceTab extends StatelessWidget {
       RunMap(t.route),
       const SizedBox(height: 12),
       if (t.error != null)
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t.error!, style: const TextStyle(color: Colors.red))),
+        Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(t.error!, style: const TextStyle(color: Colors.red))),
       _RaceStatus(t),
       const SizedBox(height: 8),
       if (Backend.isAdmin)
         FilledButton.icon(
           icon: Icon(t.race.state == 'running' ? Icons.stop : Icons.flag),
-          label: Text(t.race.state == 'running' ? 'End race for everyone' : 'Start race for everyone'),
-          onPressed: () => t.race.state == 'running' ? Backend.endRace() : Backend.startRace(),
+          label: Text(t.race.state == 'running'
+              ? 'End race for everyone'
+              : 'Start race for everyone'),
+          onPressed: () => t.race.state == 'running'
+              ? Backend.endRace()
+              : Backend.startRace(),
         ),
       if (t.race.state == 'running' && t.state == RunState.idle)
         FilledButton.tonalIcon(
@@ -221,16 +594,24 @@ class RaceTab extends StatelessWidget {
           label: const Text('Join race'),
           onPressed: t.start,
         ),
-      if (t.state == RunState.starting) const Center(child: CircularProgressIndicator()),
+      if (t.state == RunState.starting)
+        const Center(child: CircularProgressIndicator()),
       if (t.running)
-        OutlinedButton.icon(icon: const Icon(Icons.stop), label: const Text('Finish my run'), onPressed: t.stop),
+        OutlinedButton.icon(
+            icon: const Icon(Icons.stop),
+            label: const Text('Finish my run'),
+            onPressed: t.stop),
       const SizedBox(height: 8),
-      const Text('This time is just your pacer. Podium places use the official results.',
-          textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+      const Text(
+          'This time is just your pacer. Podium places use the official results.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12)),
       if (t.running && t.profile == null)
         const Padding(
             padding: EdgeInsets.only(top: 16),
-            child: Text('Register your race number to see rivals and save your stats.', textAlign: TextAlign.center)),
+            child: Text(
+                'Register your race number to see rivals and save your stats.',
+                textAlign: TextAlign.center)),
     ]);
   }
 }
@@ -245,7 +626,8 @@ class _RaceStatus extends StatelessWidget {
       'finished' => '🏁 Race finished',
       _ => '🟡 Waiting for the organizer to start the race…',
     };
-    return Center(child: Text(txt, style: Theme.of(context).textTheme.titleMedium));
+    return Center(
+        child: Text(txt, style: Theme.of(context).textTheme.titleMedium));
   }
 }
 
@@ -264,10 +646,13 @@ class _PositionCard extends StatelessWidget {
   const _PositionCard(this.t);
 
   Widget _runner(String label, LiveRunner r, bool ahead) {
-    final d = ahead ? max(0.0, r.distanceM - t.distanceM) : max(0.0, t.distanceM - r.distanceM);
+    final d = ahead
+        ? max(0.0, r.distanceM - t.distanceM)
+        : max(0.0, t.distanceM - r.distanceM);
     return ListTile(
       dense: true,
-      leading: Text(avatarFor(r.bib ?? r.uid.hashCode), style: const TextStyle(fontSize: 24)),
+      leading: Text(avatarFor(r.bib ?? r.uid.hashCode),
+          style: const TextStyle(fontSize: 24)),
       title: Text('$label ${r.name}'),
       subtitle: Text('${t.gapText(d)} ${ahead ? 'ahead' : 'behind'}'),
     );
@@ -287,11 +672,17 @@ class _PositionCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(p == null ? '📍 Your position' : '📍 #${p.place} of ${p.total} runners',
+          Text(
+              p == null
+                  ? '📍 Your position'
+                  : '📍 #${p.place} of ${p.total} runners',
               style: Theme.of(context).textTheme.titleLarge),
-          Text(p == null ? hint : 'among everyone running with the app', style: Theme.of(context).textTheme.bodySmall),
-          if (p != null && p.front != null) _runner('Next ahead:', p.front!, true),
-          if (p != null && p.back != null) _runner('Behind you:', p.back!, false),
+          Text(p == null ? hint : 'among everyone running with the app',
+              style: Theme.of(context).textTheme.bodySmall),
+          if (p != null && p.front != null)
+            _runner('Next ahead:', p.front!, true),
+          if (p != null && p.back != null)
+            _runner('Behind you:', p.back!, false),
           if (p != null && p.friends.isNotEmpty) ...[
             const Divider(),
             for (final r in p.friends)
@@ -304,7 +695,13 @@ class _PositionCard extends StatelessWidget {
                     : '${t.gapText(t.distanceM - r.distanceM)} behind'),
               ),
           ],
-          if (t.feed.isNotEmpty) ...[const Divider(), for (final f in t.feed) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(f))],
+          if (t.feed.isNotEmpty) ...[
+            const Divider(),
+            for (final f in t.feed)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(f))
+          ],
         ]),
       ),
     );
@@ -326,15 +723,27 @@ class _FriendsTabState extends State<FriendsTab> {
   bool _ok = false, _busy = false;
 
   Future<void> _send() async {
-    setState(() { _busy = true; _msg = null; });
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
     try {
       await Backend.sendFriendRequest(_id.text);
       _id.clear();
-      setState(() { _msg = 'Invite sent ✅'; _ok = true; });
+      setState(() {
+        _msg = 'Invite sent ✅';
+        _ok = true;
+      });
     } on FriendException catch (e) {
-      setState(() { _msg = e.message; _ok = false; });
+      setState(() {
+        _msg = e.message;
+        _ok = false;
+      });
     } catch (e) {
-      setState(() { _msg = 'Something went wrong: $e'; _ok = false; });
+      setState(() {
+        _msg = 'Something went wrong: $e';
+        _ok = false;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -358,7 +767,9 @@ class _FriendsTabState extends State<FriendsTab> {
         final incoming = all.where((f) => f.incomingFor(me)).toList();
         final outgoing = all.where((f) => f.outgoingFor(me)).toList();
         final friends = all.where((f) => f.accepted).toList();
-        String nm(Friendship f) => f.otherName(me).isEmpty ? 'Runner #${f.otherId(me)}' : f.otherName(me);
+        String nm(Friendship f) => f.otherName(me).isEmpty
+            ? 'Runner #${f.otherId(me)}'
+            : f.otherName(me);
         return ListView(padding: const EdgeInsets.all(16), children: [
           StreamBuilder<Map<String, dynamic>?>(
             stream: _acc,
@@ -367,14 +778,16 @@ class _FriendsTabState extends State<FriendsTab> {
               return Card(
                 child: ListTile(
                   title: const Text('Your friend ID'),
-                  subtitle: Text(id ?? 'Creating…', style: Theme.of(context).textTheme.headlineMedium),
+                  subtitle: Text(id ?? 'Creating…',
+                      style: Theme.of(context).textTheme.headlineMedium),
                   trailing: IconButton(
                     icon: const Icon(Icons.copy),
                     onPressed: id == null
                         ? null
                         : () {
                             Clipboard.setData(ClipboardData(text: id));
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID copied')));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('ID copied')));
                           },
                   ),
                 ),
@@ -388,45 +801,64 @@ class _FriendsTabState extends State<FriendsTab> {
                     controller: _id,
                     keyboardType: TextInputType.number,
                     maxLength: 5,
-                    decoration: const InputDecoration(labelText: "Friend's ID (5 digits)", counterText: ''))),
+                    decoration: const InputDecoration(
+                        labelText: "Friend's ID (5 digits)", counterText: ''))),
             const SizedBox(width: 8),
-            FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? '…' : 'Invite')),
+            FilledButton(
+                onPressed: _busy ? null : _send,
+                child: Text(_busy ? '…' : 'Invite')),
           ]),
           if (_msg != null)
             Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(_msg!, style: TextStyle(color: _ok ? Colors.green : Colors.red))),
+                child: Text(_msg!,
+                    style: TextStyle(color: _ok ? Colors.green : Colors.red))),
           if (incoming.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text('Invites for you', style: Theme.of(context).textTheme.titleMedium),
+            Text('Invites for you',
+                style: Theme.of(context).textTheme.titleMedium),
             for (final f in incoming)
               ListTile(
                 title: Text(nm(f)),
                 subtitle: Text('#${f.otherId(me)} wants to be your friend'),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(icon: const Icon(Icons.check_circle, color: Colors.green), onPressed: () => Backend.acceptFriend(f.id)),
-                  IconButton(icon: const Icon(Icons.cancel, color: Colors.red), onPressed: () => Backend.removeFriendship(f.id)),
+                  IconButton(
+                      icon: const Icon(Icons.check_circle, color: Colors.green),
+                      onPressed: () => Backend.acceptFriend(f.id)),
+                  IconButton(
+                      icon: const Icon(Icons.cancel, color: Colors.red),
+                      onPressed: () => Backend.removeFriendship(f.id)),
                 ]),
               ),
           ],
           const SizedBox(height: 16),
-          Text('Friends (${friends.length})', style: Theme.of(context).textTheme.titleMedium),
-          if (friends.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('No friends yet – share your ID!')),
+          Text('Friends (${friends.length})',
+              style: Theme.of(context).textTheme.titleMedium),
+          if (friends.isEmpty)
+            const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('No friends yet – share your ID!')),
           for (final f in friends)
             ListTile(
-              leading: Text(avatarFor(f.otherId(me)), style: const TextStyle(fontSize: 28)),
+              leading: Text(avatarFor(f.otherId(me)),
+                  style: const TextStyle(fontSize: 28)),
               title: Text(nm(f)),
               subtitle: Text(_live(t, f.otherUid(me)) ?? '#${f.otherId(me)}'),
-              trailing: IconButton(icon: const Icon(Icons.person_remove), onPressed: () => Backend.removeFriendship(f.id)),
+              trailing: IconButton(
+                  icon: const Icon(Icons.person_remove),
+                  onPressed: () => Backend.removeFriendship(f.id)),
             ),
           if (outgoing.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text('Waiting for answer', style: Theme.of(context).textTheme.titleMedium),
+            Text('Waiting for answer',
+                style: Theme.of(context).textTheme.titleMedium),
             for (final f in outgoing)
               ListTile(
                 title: Text(nm(f)),
                 subtitle: Text('#${f.otherId(me)} · invite pending'),
-                trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Backend.removeFriendship(f.id)),
+                trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Backend.removeFriendship(f.id)),
               ),
           ],
         ]);
@@ -450,7 +882,8 @@ class _RunMapState extends State<RunMap> {
   @override
   void didUpdateWidget(RunMap old) {
     super.didUpdateWidget(old);
-    if (_ready && widget.route.isNotEmpty) _c.move(widget.route.last, _c.camera.zoom);
+    if (_ready && widget.route.isNotEmpty)
+      _c.move(widget.route.last, _c.camera.zoom);
   }
 
   @override
@@ -463,7 +896,8 @@ class _RunMapState extends State<RunMap> {
         child: FlutterMap(
           mapController: _c,
           options: MapOptions(
-            initialCenter: last ?? const LatLng(44.8125, 20.4612), // Belgrade until first GPS fix
+            initialCenter: last ??
+                const LatLng(44.8125, 20.4612), // Belgrade until first GPS fix
             initialZoom: last == null ? 12 : 16,
             onMapReady: () => _ready = true,
           ),
@@ -474,7 +908,10 @@ class _RunMapState extends State<RunMap> {
             ),
             if (widget.route.length > 1)
               PolylineLayer(polylines: [
-                Polyline(points: widget.route, strokeWidth: 5, color: Colors.deepOrange),
+                Polyline(
+                    points: widget.route,
+                    strokeWidth: 5,
+                    color: const Color(0xFF087F8C)),
               ]),
             if (last != null)
               MarkerLayer(markers: [
@@ -482,10 +919,12 @@ class _RunMapState extends State<RunMap> {
                     point: last,
                     width: 40,
                     height: 40,
-                    child: const Icon(Icons.directions_run, color: Colors.blue, size: 32)),
+                    child: const Icon(Icons.directions_run,
+                        color: Colors.blue, size: 32)),
               ]),
-            const RichAttributionWidget(
-                attributions: [TextSourceAttribution('© OpenStreetMap contributors')]),
+            const RichAttributionWidget(attributions: [
+              TextSourceAttribution('© OpenStreetMap contributors')
+            ]),
           ],
         ),
       ),
@@ -520,13 +959,18 @@ class _AccountTabState extends State<AccountTab> {
       _bib.text = bib;
       await LocalDb.saveScan(bib, raw);
     }
-    setState(() => _error = bib == null ? 'No number found. Try again or type it.' : null);
+    setState(() =>
+        _error = bib == null ? 'No number found. Try again or type it.' : null);
   }
 
   Future<void> _submit(String name, String bib, String phase) async {
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await Backend.register(name, bib, phase); // profile stream switches the view automatically
+      await Backend.register(
+          name, bib, phase); // profile stream switches the view automatically
       _bib.clear();
     } on RegisterException catch (e) {
       setState(() => _error = e.message);
@@ -539,7 +983,9 @@ class _AccountTabState extends State<AccountTab> {
 
   Widget _err() => _error == null
       ? const SizedBox.shrink()
-      : Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Colors.red)));
+      : Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(_error!, style: const TextStyle(color: Colors.red)));
 
   Widget _bibRow(String label) => Row(children: [
         Expanded(
@@ -567,7 +1013,10 @@ class _AccountTabState extends State<AccountTab> {
           ButtonSegment(value: 'after', label: Text('After race')),
         ],
         selected: {_phase},
-        onSelectionChanged: (s) => setState(() { _phase = s.first; _error = null; }),
+        onSelectionChanged: (s) => setState(() {
+          _phase = s.first;
+          _error = null;
+        }),
       ),
       const SizedBox(height: 16),
       Text(
@@ -576,11 +1025,16 @@ class _AccountTabState extends State<AccountTab> {
             : 'Enter your name and race number exactly as in the official results.',
         style: Theme.of(context).textTheme.bodyMedium,
       ),
-      TextField(controller: _name, decoration: const InputDecoration(labelText: 'First name and surname')),
+      TextField(
+          controller: _name,
+          decoration:
+              const InputDecoration(labelText: 'First name and surname')),
       if (!before) _bibRow('Race number'),
       const SizedBox(height: 16),
       FilledButton(
-        onPressed: _busy ? null : () => _submit(_name.text, before ? '' : _bib.text, _phase),
+        onPressed: _busy
+            ? null
+            : () => _submit(_name.text, before ? '' : _bib.text, _phase),
         child: Text(_busy ? 'Checking…' : 'Register'),
       ),
       _err(),
@@ -594,11 +1048,13 @@ class _AccountTabState extends State<AccountTab> {
         child: ListTile(
           leading: const Text('🏃', style: TextStyle(fontSize: 36)),
           title: Text('${p['name']}'),
-          subtitle: const Text('⏳ Pre-race registration · waiting for race number'),
+          subtitle:
+              const Text('⏳ Pre-race registration · waiting for race number'),
         ),
       ),
       const SizedBox(height: 8),
-      const Text('When the official results are published, add your race number to verify '
+      const Text(
+          'When the official results are published, add your race number to verify '
           'your name and claim your place on the podium.'),
       _bibRow('Race number'),
       const SizedBox(height: 12),
@@ -623,14 +1079,24 @@ class _AccountTabState extends State<AccountTab> {
   Widget _infoView(Map<String, dynamic> p) {
     final fin = p['chipSeconds'] != null;
     final g = p['gender'] == 'F' ? 'Women' : 'Men';
-    const statusText = {'DNF': 'Did not finish', 'DSQ': 'Disqualified', 'DNS': 'Did not start', 'FIN': 'Finished'};
-    Widget row(String l, String v) => ListTile(dense: true, title: Text(l), trailing: Text(v, style: const TextStyle(fontWeight: FontWeight.bold)));
+    const statusText = {
+      'DNF': 'Did not finish',
+      'DSQ': 'Disqualified',
+      'DNS': 'Did not start',
+      'FIN': 'Finished'
+    };
+    Widget row(String l, String v) => ListTile(
+        dense: true,
+        title: Text(l),
+        trailing: Text(v, style: const TextStyle(fontWeight: FontWeight.bold)));
     return ListView(padding: const EdgeInsets.all(16), children: [
       Card(
         child: Column(children: [
           ListTile(
-            leading: Text(avatarFor(p['bib']), style: const TextStyle(fontSize: 40)),
-            title: Text('${p['name']}', style: Theme.of(context).textTheme.titleLarge),
+            leading:
+                Text(avatarFor(p['bib']), style: const TextStyle(fontSize: 40)),
+            title: Text('${p['name']}',
+                style: Theme.of(context).textTheme.titleLarge),
             subtitle: Text('✅ Verified · #${p['bib']} · ${p['nat'] ?? ''}'),
           ),
           const Divider(height: 1),
@@ -641,7 +1107,8 @@ class _AccountTabState extends State<AccountTab> {
             row('Overall place', '#${p['overallPlace']}'),
             row('$g place', '#${p['place']}'),
           ],
-          row('Registered', p['phase'] == 'after' ? 'After the race' : 'Before the race'),
+          row('Registered',
+              p['phase'] == 'after' ? 'After the race' : 'Before the race'),
         ]),
       ),
       _appStats(p),
@@ -654,10 +1121,20 @@ class _AccountTabState extends State<AccountTab> {
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Column(children: [
-        const ListTile(dense: true, title: Text('Your pacer stats (from the app)')),
-        ListTile(dense: true, title: const Text('Distance'), trailing: Text('${(d / 1000).toStringAsFixed(2)} km')),
-        ListTile(dense: true, title: const Text('Steps'), trailing: Text('${p['steps'] ?? 0}')),
-        ListTile(dense: true, title: const Text('Time'), trailing: Text(fmtTime((p['appSeconds'] ?? 0) as int))),
+        const ListTile(
+            dense: true, title: Text('Your pacer stats (from the app)')),
+        ListTile(
+            dense: true,
+            title: const Text('Distance'),
+            trailing: Text('${(d / 1000).toStringAsFixed(2)} km')),
+        ListTile(
+            dense: true,
+            title: const Text('Steps'),
+            trailing: Text('${p['steps'] ?? 0}')),
+        ListTile(
+            dense: true,
+            title: const Text('Time'),
+            trailing: Text(fmtTime((p['appSeconds'] ?? 0) as int))),
       ]),
     );
   }
@@ -691,9 +1168,14 @@ class _BoardTabState extends State<BoardTab> {
             stream: Backend.leaderboard(),
             builder: (c, s) {
               if (s.hasError) return Center(child: Text('Error: ${s.error}'));
-              if (!s.hasData) return const Center(child: CircularProgressIndicator());
-              final docs = s.data!.docs.map((d) => d.data()).where((d) => _g == 'ALL' || d['gender'] == _g).toList();
-              if (docs.isEmpty) return const Center(child: Text('No verified runners yet 🏁'));
+              if (!s.hasData)
+                return const Center(child: CircularProgressIndicator());
+              final docs = s.data!.docs
+                  .map((d) => d.data())
+                  .where((d) => _g == 'ALL' || d['gender'] == _g)
+                  .toList();
+              if (docs.isEmpty)
+                return const Center(child: Text('No verified runners yet 🏁'));
               const medals = ['🥇', '🥈', '🥉'];
               return ListView.builder(
                 itemCount: docs.length,
@@ -703,10 +1185,14 @@ class _BoardTabState extends State<BoardTab> {
                       ? '  ·  app: ${((d['distanceM'] as num) / 1000).toStringAsFixed(1)} km, ${d['steps'] ?? 0} steps'
                       : '';
                   return ListTile(
-                    leading: Text(i < 3 ? medals[i] : '${i + 1}', style: const TextStyle(fontSize: 28)),
-                    title: Text('${avatarFor(d['bib'])} ${d['name']}  #${d['bib']}'),
-                    subtitle: Text('Official #${d['overallPlace']} overall · #${d['place']} ${d['gender'] == 'F' ? 'W' : 'M'}$app'),
-                    trailing: Text('${d['chipTime']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    leading: Text(i < 3 ? medals[i] : '${i + 1}',
+                        style: const TextStyle(fontSize: 28)),
+                    title: Text(
+                        '${avatarFor(d['bib'])} ${d['name']}  #${d['bib']}'),
+                    subtitle: Text(
+                        'Official #${d['overallPlace']} overall · #${d['place']} ${d['gender'] == 'F' ? 'W' : 'M'}$app'),
+                    trailing: Text('${d['chipTime']}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                   );
                 },
               );
