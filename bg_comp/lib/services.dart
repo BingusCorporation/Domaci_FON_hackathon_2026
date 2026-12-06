@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
@@ -85,6 +85,41 @@ class RaceInfo {
   final String state; // idle | running | finished
   final DateTime? startedAt; // server time of the start
   const RaceInfo(this.state, this.startedAt);
+}
+
+class LiveRunner {
+  final String uid, name;
+  final int? bib;
+  final double distanceM;
+  LiveRunner(this.uid, this.name, this.bib, this.distanceM);
+  factory LiveRunner.fromDoc(String id, Map<String, dynamic> m) =>
+      LiveRunner(id, '${m['name'] ?? 'Runner'}', m['bib'] as int?, ((m['distanceM'] ?? 0) as num).toDouble());
+}
+
+/// Live ranking among everybody running with the app
+class Positions {
+  final int place, total;
+  final LiveRunner? front, back; // nearest runner ahead / behind
+  final List<LiveRunner> friends;
+  Positions(this.place, this.total, this.front, this.back, this.friends);
+}
+
+class FriendException implements Exception {
+  final String message;
+  FriendException(this.message);
+}
+
+class Friendship {
+  final String id, from, to, fromName, toName, fromId, toId, status;
+  Friendship(this.id, this.from, this.to, this.fromName, this.toName, this.fromId, this.toId, this.status);
+  factory Friendship.fromDoc(String id, Map<String, dynamic> m) => Friendship(id, m['from'], m['to'],
+      '${m['fromName'] ?? ''}', '${m['toName'] ?? ''}', '${m['fromId'] ?? ''}', '${m['toId'] ?? ''}', '${m['status']}');
+  bool get accepted => status == 'accepted';
+  bool incomingFor(String me) => to == me && !accepted;
+  bool outgoingFor(String me) => from == me && !accepted;
+  String otherUid(String me) => from == me ? to : from;
+  String otherName(String me) => from == me ? toName : fromName;
+  String otherId(String me) => from == me ? toId : fromId;
 }
 
 class PacerEntry {
@@ -173,7 +208,16 @@ class Backend {
   static bool get isAdmin => _auth.currentUser?.email == kAdminEmail;
 
   static Future<void> signIn(String e, String pw) => _auth.signInWithEmailAndPassword(email: e, password: pw);
-  static Future<void> signUp(String e, String pw) => _auth.createUserWithEmailAndPassword(email: e, password: pw);
+  static String get uid => _auth.currentUser!.uid;
+
+  static Future<void> signUp(String e, String pw) async {
+    await _auth.createUserWithEmailAndPassword(email: e, password: pw);
+    try {
+      await ensureAccount(); // assigns the unique 5-digit ID
+    } catch (err) {
+      debugPrint('ensureAccount failed (will retry on home): $err');
+    }
+  }
   static Future<void> signOut() async {
     await _auth.signOut();
     await Secure.clear();
@@ -249,6 +293,130 @@ class Backend {
     final u = _auth.currentUser;
     if (u == null) return null;
     return (await _fs.collection('users').doc(u.uid).get()).data();
+  }
+
+  // ── Unique 5-digit friend ID (00010, 00011, … ; 00000–00009 reserved) ──
+  static Future<String> ensureAccount() async {
+    final u = _auth.currentUser!;
+    final acc = _fs.collection('accounts').doc(u.uid);
+    final counter = _fs.collection('counters').doc('userId');
+    return _fs.runTransaction((tx) async {
+      final a = await tx.get(acc);
+      if (a.exists) return a.data()!['friendId'] as String;
+      final c = await tx.get(counter);
+      final next = c.exists ? (c.data()!['next'] as int) : 10;
+      final id = next.toString().padLeft(5, '0');
+      tx.set(counter, {'next': next + 1});
+      tx.set(acc, {'friendId': id, 'email': u.email, 'createdAt': FieldValue.serverTimestamp()});
+      tx.set(_fs.collection('friendIds').doc(id), {'uid': u.uid});
+      return id;
+    });
+  }
+
+  static Stream<Map<String, dynamic>?> accountStream() {
+    final u = _auth.currentUser;
+    if (u == null) return Stream.value(null);
+    return _fs.collection('accounts').doc(u.uid).snapshots().map((d) => d.data());
+  }
+
+  // ── Friends (invite → accept) ──
+  static Stream<List<Friendship>> friendshipsStream() {
+    final u = _auth.currentUser;
+    if (u == null) return Stream.value([]);
+    return _fs
+        .collection('friendships')
+        .where('members', arrayContains: u.uid)
+        .snapshots()
+        .map((q) => q.docs.map((d) => Friendship.fromDoc(d.id, d.data())).toList());
+  }
+
+  static Stream<List<String>> friendUidsStream() {
+    final me = _auth.currentUser?.uid ?? '';
+    return friendshipsStream().map((l) => l.where((f) => f.accepted).map((f) => f.otherUid(me)).toList());
+  }
+
+  static Future<void> sendFriendRequest(String idText) async {
+    final me = _auth.currentUser!;
+    final id = idText.trim();
+    if (!RegExp(r'^\d{5}$').hasMatch(id)) throw FriendException('Enter a 5-digit ID (for example 00010).');
+    final myId = await ensureAccount();
+    if (id == myId) throw FriendException("That's your own ID 🙂");
+    final target = await _fs.collection('friendIds').doc(id).get();
+    if (!target.exists) throw FriendException('No user with ID $id.');
+    final toUid = target.data()!['uid'] as String;
+    final col = _fs.collection('friendships');
+    final fwd = await col.doc('${me.uid}_$toUid').get();
+    final rev = await col.doc('${toUid}_${me.uid}').get();
+    if (fwd.exists || rev.exists) {
+      final accepted = (fwd.data() ?? rev.data())!['status'] == 'accepted';
+      throw FriendException(accepted
+          ? 'You are already friends.'
+          : rev.exists
+              ? 'They already invited you – accept it below.'
+              : 'Invite already sent.');
+    }
+    Future<String> nameOf(String uid, String idStr) async =>
+        '${(await _fs.collection('users').doc(uid).get()).data()?['name'] ?? 'Runner #$idStr'}';
+    await col.doc('${me.uid}_$toUid').set({
+      'from': me.uid,
+      'to': toUid,
+      'members': [me.uid, toUid],
+      'fromId': myId,
+      'toId': id,
+      'fromName': await nameOf(me.uid, myId),
+      'toName': await nameOf(toUid, id),
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  static Future<void> acceptFriend(String id) =>
+      _fs.collection('friendships').doc(id).update({'status': 'accepted'});
+
+  /// decline, cancel an invite, or remove a friend
+  static Future<void> removeFriendship(String id) => _fs.collection('friendships').doc(id).delete();
+
+  // ── Live positions: every runner publishes, everyone compares ──
+  static Future<void> publishLive(String raceId,
+      {required String name, int? bib, required double distanceM, required int elapsed, required int steps}) async {
+    final u = _auth.currentUser;
+    if (u == null) return;
+    await _fs.collection('races').doc(raceId).collection('live').doc(u.uid).set({
+      'name': name,
+      'bib': bib,
+      'distanceM': distanceM,
+      'elapsed': elapsed,
+      'steps': steps,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Cheap queries (count + 2 neighbours + friends) instead of listening to every runner.
+  static Future<Positions> pollPositions(String raceId, double myDist, List<String> friendUids) async {
+    final c = _fs.collection('races').doc(raceId).collection('live');
+    final aheadF = c.where('distanceM', isGreaterThan: myDist).count().get();
+    final totalF = c.count().get();
+    final frontF = c.where('distanceM', isGreaterThan: myDist).orderBy('distanceM').limit(1).get();
+    final backF = c.where('distanceM', isLessThan: myDist).orderBy('distanceM', descending: true).limit(1).get();
+    final friendsF = _liveDocs(c, friendUids);
+    final ahead = (await aheadF).count ?? 0;
+    final total = (await totalF).count ?? 0;
+    final fr = await frontF;
+    final bk = await backF;
+    LiveRunner? one(QuerySnapshot<Map<String, dynamic>> q) =>
+        q.docs.isEmpty ? null : LiveRunner.fromDoc(q.docs.first.id, q.docs.first.data());
+    final place = ahead + 1;
+    return Positions(place, max(total, place), one(fr), one(bk), await friendsF);
+  }
+
+  static Future<List<LiveRunner>> _liveDocs(CollectionReference<Map<String, dynamic>> c, List<String> uids) async {
+    final out = <LiveRunner>[];
+    final ids = uids.take(60).toList();
+    for (var i = 0; i < ids.length; i += 30) {
+      final q = await c.where(FieldPath.documentId, whereIn: ids.sublist(i, min(i + 30, ids.length))).get();
+      out.addAll(q.docs.map((d) => LiveRunner.fromDoc(d.id, d.data())));
+    }
+    return out;
   }
 
   // ── Race control (admin starts the race for everyone) ──
@@ -368,43 +536,64 @@ class TrackingService extends ChangeNotifier {
   int elapsed = 0, steps = 0;
   double distanceM = 0;
   Map<String, dynamic>? profile;
-  Pacer? pacer;
-
-  // rivals (official-time runners, assumed constant pace)
-  int aheadCount = 0;
-  PacerEntry? nextAhead, nextBehind;
-  double gapAhead = 0, gapBehind = 0;
-  final List<String> feed = [];
   final List<LatLng> route = [];
-  int? _prevAhead;
+  RaceInfo race = const RaceInfo('idle', null);
+  Positions? positions; // live ranking among everyone running with the app
+  final List<String> feed = [];
 
+  int _offsetMs = 0, _joinElapsed = 0, _ticks = 0, _nextMsgAt = 0, _lastMsgAt = -1000;
+  int? _handledRace;
+  String? _raceId;
+  bool _polling = false;
+  List<String> _friendUids = [];
+  final _rnd = Random();
   Position? _last;
   int? _baseline;
-  RaceInfo race = const RaceInfo('idle', null);
-  int _offsetMs = 0;
-  int? _handledRace; // startedAt (ms) of the race this device already joined or left
-  StreamSubscription<RaceInfo>? _raceSub;
   Timer? _timer;
   StreamSubscription<Position>? _gps;
   StreamSubscription<StepCount>? _stepSub;
+  StreamSubscription<RaceInfo>? _raceSub;
+  StreamSubscription<List<String>>? _friendSub;
 
   bool get running => state == RunState.running;
-  bool get rivalsOn => profile?['phase'] == 'before' && pacer != null;
+  double get _speed => distanceM / max(1, elapsed - _joinElapsed); // m/s since joining
+
+  /// "120 m (~25 s)" – time estimate uses your own average speed
+  String gapText(double meters) {
+    final m = meters.abs();
+    final sp = _speed;
+    return sp > 0.5 ? '${m.round()} m (~${(m / sp).round()} s)' : '${m.round()} m';
+  }
+
+  static void initForegroundTask() {
+    FlutterForegroundTask.init(
+      androidNotificationOptions: AndroidNotificationOptions(
+        channelId: 'race_tracking',
+        channelName: 'Race tracking',
+        channelImportance: NotificationChannelImportance.LOW,
+      ),
+      iosNotificationOptions: const IOSNotificationOptions(),
+      foregroundTaskOptions: ForegroundTaskOptions(eventAction: ForegroundTaskEventAction.nothing()),
+    );
+  }
 
   // ── Race sync: the admin's start button starts everyone ──
   Future<void> attachRace() async {
     await _raceSub?.cancel();
+    await _friendSub?.cancel();
     try {
       _offsetMs = await Backend.clockOffsetMs();
     } catch (e) {
-      debugPrint('Clock sync failed: $e'); // falls back to the phone clock
+      debugPrint('Clock sync failed: $e');
     }
+    _friendSub = Backend.friendUidsStream().listen((l) => _friendUids = l, onError: (e) => debugPrint('Friends: $e'));
     _raceSub = Backend.raceStream().listen(_onRace, onError: (e) => debugPrint('Race stream: $e'));
   }
 
   Future<void> detachRace() async {
     await _raceSub?.cancel();
-    _raceSub = null;
+    await _friendSub?.cancel();
+    _raceSub = _friendSub = null;
     if (running) await stop();
   }
 
@@ -427,29 +616,18 @@ class TrackingService extends ChangeNotifier {
     notifyListeners();
   }
 
-  static void initForegroundTask() {
-    FlutterForegroundTask.init(
-      androidNotificationOptions: AndroidNotificationOptions(
-        channelId: 'race_tracking',
-        channelName: 'Race tracking',
-        channelImportance: NotificationChannelImportance.LOW,
-      ),
-      iosNotificationOptions: const IOSNotificationOptions(),
-      foregroundTaskOptions: ForegroundTaskOptions(eventAction: ForegroundTaskEventAction.nothing()),
-    );
-  }
-
   Future<void> start() async {
     if (state != RunState.idle) return; // prevents double taps
     state = RunState.starting;
     error = null;
     notifyListeners();
     try {
-      if (race.state != 'running') throw 'The race has not started yet.';
-      _handledRace = race.startedAt?.millisecondsSinceEpoch;
+      if (race.state != 'running' || race.startedAt == null) throw 'The race has not started yet.';
+      _handledRace = race.startedAt!.millisecondsSinceEpoch;
+      _raceId = '$_handledRace';
       profile = await Backend.myProfile();
       if (profile == null) throw 'Register first (Register tab) to take part in the race.';
-      pacer = null;
+
       final loc = await Permission.location.request(); // ask FIRST, before any GPS check
       if (!loc.isGranted) {
         if (loc.isPermanentlyDenied) await openAppSettings();
@@ -459,27 +637,21 @@ class TrackingService extends ChangeNotifier {
       await Permission.notification.request(); // optional: service notification
       if (!await Geolocator.isLocationServiceEnabled()) {
         await Geolocator.openLocationSettings();
-        throw 'GPS is off. Turn on Location, then press Start again.';
+        throw 'GPS is off. Turn on Location, then press Join race.';
       }
 
       steps = 0;
       distanceM = 0;
       elapsed = _raceElapsed();
+      _joinElapsed = elapsed;
       _last = null;
       _baseline = null;
-      _prevAhead = null;
+      _ticks = 0;
+      _nextMsgAt = elapsed + 30;
+      _lastMsgAt = -1000;
       feed.clear();
       route.clear();
-      aheadCount = 0;
-      nextAhead = nextBehind = null;
-
-      try {
-        if (profile?['phase'] == 'before') {
-          pacer = await Backend.loadPacer(excludeBib: profile?['bib']);
-        }
-      } catch (e) {
-        debugPrint('Profile/pacer load failed: $e'); // not fatal
-      }
+      positions = null;
 
       try {
         final alreadyRunning = await FlutterForegroundTask.isRunningService;
@@ -493,7 +665,7 @@ class TrackingService extends ChangeNotifier {
               );
         if (res is ServiceRequestFailure) debugPrint('Foreground service failed: ${res.error}');
       } catch (e) {
-        debugPrint('Foreground service error: $e'); // tracking still works while app is open
+        debugPrint('Foreground service error: $e');
       }
 
       _gps = Geolocator.getPositionStream(
@@ -514,6 +686,7 @@ class TrackingService extends ChangeNotifier {
 
       _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
       state = RunState.running;
+      _publish(); // appear in everyone's ranking immediately
     } catch (e) {
       error = e.toString();
       await _cleanup();
@@ -536,38 +709,76 @@ class TrackingService extends ChangeNotifier {
   }
 
   void _tick() {
+    _ticks++;
     elapsed = _raceElapsed();
-    if (elapsed % 5 == 0) _updateRivals();
-    if (elapsed > 0 && elapsed % 15 == 0 && profile != null) {
+    if (_ticks % 5 == 0) _publish(); // my position → everyone
+    if (_ticks % 10 == 2) _poll(); // everyone's position → me
+    if (_ticks % 15 == 0 && profile != null) {
       Backend.updateProgress(steps, distanceM, elapsed).catchError((_) {});
     }
     notifyListeners();
   }
 
-  void _updateRivals() {
-    final pc = pacer;
-    if (!rivalsOn || pc == null || distanceM < 100) return;
-    final list = pc.finishers;
-    final n = pc.aheadOf(distanceM, elapsed);
-    final prev = _prevAhead;
-    if (prev != null && n != prev) {
-      if (n > prev) {
-        for (final e in list.sublist(prev, min(n, prev + 3))) {
-          feed.insert(0, '🏃 ${e.name} (#${e.bib}) passed you');
-        }
-      } else {
-        for (final e in list.sublist(max(n, prev - 3), prev)) {
-          feed.insert(0, '💪 You overtook ${e.name} (#${e.bib})');
-        }
-      }
-      if (feed.length > 6) feed.removeRange(6, feed.length);
+  Future<void> _publish() async {
+    final id = _raceId;
+    if (id == null || profile == null) return;
+    try {
+      await Backend.publishLive(id,
+          name: '${profile!['name'] ?? 'Runner'}',
+          bib: profile!['bib'] as int?,
+          distanceM: distanceM,
+          elapsed: elapsed,
+          steps: steps);
+    } catch (e) {
+      debugPrint('publishLive: $e');
     }
-    _prevAhead = n;
-    aheadCount = n;
-    nextAhead = n > 0 ? list[n - 1] : null;
-    nextBehind = n < list.length ? list[n] : null;
-    gapAhead = nextAhead == null ? 0 : kMarathonM * elapsed / nextAhead!.secs - distanceM;
-    gapBehind = nextBehind == null ? 0 : distanceM - kMarathonM * elapsed / nextBehind!.secs;
+  }
+
+  Future<void> _poll() async {
+    final id = _raceId;
+    if (_polling || id == null) return;
+    _polling = true;
+    try {
+      final p = await Backend.pollPositions(id, distanceM, _friendUids);
+      positions = p;
+      if (elapsed >= _nextMsgAt) {
+        _randomMessage(p);
+        _nextMsgAt = elapsed + 40 + _rnd.nextInt(50); // next one in 40–90 s
+      } else if (elapsed - _lastMsgAt > 30) {
+        _notify('📍 Place ${p.place} of ${p.total}');
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('pollPositions: $e');
+    } finally {
+      _polling = false;
+    }
+  }
+
+  void _randomMessage(Positions p) {
+    final opts = <String>[];
+    final f = p.front, b = p.back;
+    if (f != null) opts.add('⬆️ ${f.name} is ${gapText(max(0.0, f.distanceM - distanceM))} ahead of you');
+    if (b != null) opts.add('⬇️ ${b.name} is ${gapText(max(0.0, distanceM - b.distanceM))} behind you');
+    for (final r in p.friends) {
+      final d = r.distanceM - distanceM;
+      opts.add(d >= 0
+          ? '👯 ${r.name} is ${gapText(d)} ahead of you'
+          : '👯 You are ${gapText(d)} ahead of ${r.name}');
+    }
+    if (opts.isEmpty) return;
+    final msg = opts[_rnd.nextInt(opts.length)];
+    feed.insert(0, msg);
+    if (feed.length > 8) feed.removeRange(8, feed.length);
+    _lastMsgAt = elapsed;
+    HapticFeedback.mediumImpact();
+    _notify(msg);
+  }
+
+  Future<void> _notify(String text) async {
+    try {
+      await FlutterForegroundTask.updateService(notificationTitle: 'Race in progress 🏃', notificationText: text);
+    } catch (_) {}
   }
 
   Future<void> _cleanup() async {
@@ -584,18 +795,21 @@ class TrackingService extends ChangeNotifier {
     if (state != RunState.running) return;
     elapsed = _raceElapsed();
     await _cleanup();
+    state = RunState.idle;
+    notifyListeners();
     if (profile != null) {
       try {
         await Backend.updateProgress(steps, distanceM, elapsed);
       } catch (_) {}
+      await _publish(); // final position stays in the ranking
     }
-    state = RunState.idle;
-    notifyListeners();
   }
 
   @override
   void dispose() {
     _cleanup();
+    _raceSub?.cancel();
+    _friendSub?.cancel();
     super.dispose();
   }
 }

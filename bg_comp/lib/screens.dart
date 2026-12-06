@@ -1,5 +1,8 @@
+import 'dart:math' show max;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
@@ -85,6 +88,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _init() async {
+    try {
+      await Backend.ensureAccount(); // makes sure everyone has a unique friend ID
+    } catch (e) {
+      debugPrint('ensureAccount: $e');
+    }
     await _askPermissions(); // permissions first, so an auto-start never clashes with the dialog
     if (mounted) _tracking.attachRace();
   }
@@ -118,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final pages = [
           const RaceTab(),
           loading ? const Center(child: CircularProgressIndicator()) : AccountTab(profile: profile),
+          const FriendsTab(),
           const BoardTab(),
         ];
         return Scaffold(
@@ -138,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
               NavigationDestination(
                   icon: Icon(profile == null ? Icons.how_to_reg : Icons.account_circle),
                   label: profile == null ? 'Register' : 'Account'),
+              const NavigationDestination(icon: Icon(Icons.group), label: 'Friends'),
               const NavigationDestination(icon: Icon(Icons.emoji_events), label: 'Podium'),
             ],
           ),
@@ -191,6 +201,8 @@ class RaceTab extends StatelessWidget {
         _Stat('${t.steps}', 'steps'),
       ]),
       const SizedBox(height: 12),
+      _PositionCard(t),
+      const SizedBox(height: 12),
       RunMap(t.route),
       const SizedBox(height: 12),
       if (t.error != null)
@@ -219,7 +231,6 @@ class RaceTab extends StatelessWidget {
         const Padding(
             padding: EdgeInsets.only(top: 16),
             child: Text('Register your race number to see rivals and save your stats.', textAlign: TextAlign.center)),
-      if (t.running && t.rivalsOn) _RivalsCard(t),
     ]);
   }
 }
@@ -248,37 +259,178 @@ class _Stat extends StatelessWidget {
       ]);
 }
 
-class _RivalsCard extends StatelessWidget {
+class _PositionCard extends StatelessWidget {
   final TrackingService t;
-  const _RivalsCard(this.t);
+  const _PositionCard(this.t);
+
+  Widget _runner(String label, LiveRunner r, bool ahead) {
+    final d = ahead ? max(0.0, r.distanceM - t.distanceM) : max(0.0, t.distanceM - r.distanceM);
+    return ListTile(
+      dense: true,
+      leading: Text(avatarFor(r.bib ?? r.uid.hashCode), style: const TextStyle(fontSize: 24)),
+      title: Text('$label ${r.name}'),
+      subtitle: Text('${t.gapText(d)} ${ahead ? 'ahead' : 'behind'}'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final total = t.pacer!.finishers.length + 1;
+    final p = t.positions;
+    final hint = t.race.state == 'idle'
+        ? 'Your live position appears when the race starts.'
+        : t.race.state == 'finished'
+            ? 'Race finished.'
+            : t.running
+                ? 'Waiting for other runners…'
+                : 'Tap "Join race" to see your position.';
     return Card(
-      margin: const EdgeInsets.only(top: 16),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t.distanceM < 100 ? 'Rivals appear after 100 m…' : '📍 You would be #${t.aheadCount + 1} of $total finishers',
-              style: Theme.of(context).textTheme.titleMedium),
-          if (t.nextAhead != null)
-            ListTile(
-              dense: true,
-              leading: Text(avatarFor(t.nextAhead!.bib), style: const TextStyle(fontSize: 24)),
-              title: Text('Chase: ${t.nextAhead!.name}'),
-              subtitle: Text('#${t.nextAhead!.bib} · ${fmtTime(t.nextAhead!.secs)} · ${t.gapAhead.round()} m ahead'),
-            ),
-          if (t.nextBehind != null)
-            ListTile(
-              dense: true,
-              leading: Text(avatarFor(t.nextBehind!.bib), style: const TextStyle(fontSize: 24)),
-              title: Text('Behind you: ${t.nextBehind!.name}'),
-              subtitle: Text('#${t.nextBehind!.bib} · ${fmtTime(t.nextBehind!.secs)} · ${t.gapBehind.round()} m back'),
-            ),
-          if (t.feed.isNotEmpty) const Divider(),
-          for (final f in t.feed) Text(f),
+          Text(p == null ? '📍 Your position' : '📍 #${p.place} of ${p.total} runners',
+              style: Theme.of(context).textTheme.titleLarge),
+          Text(p == null ? hint : 'among everyone running with the app', style: Theme.of(context).textTheme.bodySmall),
+          if (p != null && p.front != null) _runner('Next ahead:', p.front!, true),
+          if (p != null && p.back != null) _runner('Behind you:', p.back!, false),
+          if (p != null && p.friends.isNotEmpty) ...[
+            const Divider(),
+            for (final r in p.friends)
+              ListTile(
+                dense: true,
+                leading: const Text('👯', style: TextStyle(fontSize: 22)),
+                title: Text(r.name),
+                subtitle: Text(r.distanceM >= t.distanceM
+                    ? '${t.gapText(r.distanceM - t.distanceM)} ahead'
+                    : '${t.gapText(t.distanceM - r.distanceM)} behind'),
+              ),
+          ],
+          if (t.feed.isNotEmpty) ...[const Divider(), for (final f in t.feed) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(f))],
         ]),
       ),
+    );
+  }
+}
+
+// ───────────── Friends tab ─────────────
+class FriendsTab extends StatefulWidget {
+  const FriendsTab({super.key});
+  @override
+  State<FriendsTab> createState() => _FriendsTabState();
+}
+
+class _FriendsTabState extends State<FriendsTab> {
+  final _id = TextEditingController();
+  late final Stream<List<Friendship>> _friends = Backend.friendshipsStream();
+  late final Stream<Map<String, dynamic>?> _acc = Backend.accountStream();
+  String? _msg;
+  bool _ok = false, _busy = false;
+
+  Future<void> _send() async {
+    setState(() { _busy = true; _msg = null; });
+    try {
+      await Backend.sendFriendRequest(_id.text);
+      _id.clear();
+      setState(() { _msg = 'Invite sent ✅'; _ok = true; });
+    } on FriendException catch (e) {
+      setState(() { _msg = e.message; _ok = false; });
+    } catch (e) {
+      setState(() { _msg = 'Something went wrong: $e'; _ok = false; });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String? _live(TrackingService t, String uid) {
+    final m = t.positions?.friends.where((f) => f.uid == uid);
+    if (m == null || m.isEmpty) return null;
+    final d = m.first.distanceM - t.distanceM;
+    return d >= 0 ? '🏃 ${t.gapText(d)} ahead' : '🏃 ${t.gapText(d)} behind';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<TrackingService>();
+    return StreamBuilder<List<Friendship>>(
+      stream: _friends,
+      builder: (context, snap) {
+        final me = Backend.uid;
+        final all = snap.data ?? [];
+        final incoming = all.where((f) => f.incomingFor(me)).toList();
+        final outgoing = all.where((f) => f.outgoingFor(me)).toList();
+        final friends = all.where((f) => f.accepted).toList();
+        String nm(Friendship f) => f.otherName(me).isEmpty ? 'Runner #${f.otherId(me)}' : f.otherName(me);
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          StreamBuilder<Map<String, dynamic>?>(
+            stream: _acc,
+            builder: (c, a) {
+              final id = a.data?['friendId'] as String?;
+              return Card(
+                child: ListTile(
+                  title: const Text('Your friend ID'),
+                  subtitle: Text(id ?? 'Creating…', style: Theme.of(context).textTheme.headlineMedium),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.copy),
+                    onPressed: id == null
+                        ? null
+                        : () {
+                            Clipboard.setData(ClipboardData(text: id));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID copied')));
+                          },
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+                child: TextField(
+                    controller: _id,
+                    keyboardType: TextInputType.number,
+                    maxLength: 5,
+                    decoration: const InputDecoration(labelText: "Friend's ID (5 digits)", counterText: ''))),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? '…' : 'Invite')),
+          ]),
+          if (_msg != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_msg!, style: TextStyle(color: _ok ? Colors.green : Colors.red))),
+          if (incoming.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('Invites for you', style: Theme.of(context).textTheme.titleMedium),
+            for (final f in incoming)
+              ListTile(
+                title: Text(nm(f)),
+                subtitle: Text('#${f.otherId(me)} wants to be your friend'),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(icon: const Icon(Icons.check_circle, color: Colors.green), onPressed: () => Backend.acceptFriend(f.id)),
+                  IconButton(icon: const Icon(Icons.cancel, color: Colors.red), onPressed: () => Backend.removeFriendship(f.id)),
+                ]),
+              ),
+          ],
+          const SizedBox(height: 16),
+          Text('Friends (${friends.length})', style: Theme.of(context).textTheme.titleMedium),
+          if (friends.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('No friends yet – share your ID!')),
+          for (final f in friends)
+            ListTile(
+              leading: Text(avatarFor(f.otherId(me)), style: const TextStyle(fontSize: 28)),
+              title: Text(nm(f)),
+              subtitle: Text(_live(t, f.otherUid(me)) ?? '#${f.otherId(me)}'),
+              trailing: IconButton(icon: const Icon(Icons.person_remove), onPressed: () => Backend.removeFriendship(f.id)),
+            ),
+          if (outgoing.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('Waiting for answer', style: Theme.of(context).textTheme.titleMedium),
+            for (final f in outgoing)
+              ListTile(
+                title: Text(nm(f)),
+                subtitle: Text('#${f.otherId(me)} · invite pending'),
+                trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Backend.removeFriendship(f.id)),
+              ),
+          ],
+        ]);
+      },
     );
   }
 }

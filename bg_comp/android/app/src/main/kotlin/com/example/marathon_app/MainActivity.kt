@@ -1,4 +1,4 @@
-package com.example.bg_comp
+package com.example.marathon_app
 
 import io.flutter.embedding.android.FlutterActivity
 

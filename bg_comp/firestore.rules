@@ -1,20 +1,43 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
-    function isAdmin() {
-      return request.auth != null && request.auth.token.email == 'ikazmaj08@gmail.com;
-    }
-    // Official results: public read, only admin can write (used by the Seed button)
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.email == 'ikazmaj08@gmail.com'; }
+
+    // Official results + pacer + race control: public read, admin write
     match /results/{bib} { allow read: if true; allow write: if isAdmin(); }
     match /meta/{doc}    { allow read: if true; allow write: if isAdmin(); }
-    // Per-user clock ping (used to sync every phone to server time at race start)
-    match /clocks/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+    // Clock sync ping
+    match /clocks/{uid} { allow read, write: if signedIn() && request.auth.uid == uid; }
+
+    // Profiles: public read (podium), each user writes only their own
+    match /users/{uid} { allow read: if true; allow write: if signedIn() && request.auth.uid == uid; }
+
+    // Unique 5-digit friend IDs (counter starts at 10 => first ID is 00010)
+    match /counters/{doc} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.next == 11;
+      allow update: if signedIn() && request.resource.data.next == resource.data.next + 1;
     }
-    // App users: public read (leaderboard), each user writes only their own doc
-    match /users/{uid} {
-      allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == uid;
+    match /accounts/{uid} { allow read: if signedIn(); allow create: if signedIn() && request.auth.uid == uid; }
+    match /friendIds/{id}  { allow read: if signedIn(); allow create: if signedIn() && request.resource.data.uid == request.auth.uid; }
+
+    // Friend invites
+    match /friendships/{id} {
+      allow read: if signedIn() && (resource == null || request.auth.uid in resource.data.members);
+      allow create: if signedIn() && request.resource.data.from == request.auth.uid
+                    && request.resource.data.status == 'pending'
+                    && request.auth.uid in request.resource.data.members;
+      allow update: if signedIn() && resource.data.to == request.auth.uid
+                    && request.resource.data.status == 'accepted';
+      allow delete: if signedIn() && request.auth.uid in resource.data.members;
+    }
+
+    // Live race positions (one doc per runner per race)
+    match /races/{raceId}/live/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
     }
   }
 }
