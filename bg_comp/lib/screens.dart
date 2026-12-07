@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:math' show max;
 import 'dart:ui' show ImageFilter;
 
@@ -5,12 +6,15 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart'
+    show Geolocator, LocationAccuracy, LocationPermission, LocationSettings;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart' hide Path; // latlong2 has its own Path<T> that clashes with Flutter's
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import 'feedback.dart';
 import 'game.dart';
 import 'services.dart';
 
@@ -279,15 +283,23 @@ class RaceAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Text(
-                'MARATHONER',
-                style: GoogleFonts.barlowCondensed(
-                  color: Colors.white,
-                  fontSize: 29,
-                  fontWeight: FontWeight.w900,
-                  fontStyle: FontStyle.italic,
-                  letterSpacing: 2,
-                  shadows: const [Shadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))],
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'MARATHONER',
+                    style: GoogleFonts.barlowCondensed(
+                      color: Colors.white,
+                      fontSize: 29,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      letterSpacing: 2,
+                      shadows: const [
+                        Shadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))
+                      ],
+                    ),
+                  ),
                 ),
               ),
               if (live)
@@ -377,10 +389,21 @@ class _CheckerStrip extends CustomPainter {
 /// Light green ⟷ light blue diagonal bands for the app background
 class DiagonalBackground extends StatelessWidget {
   final Widget child;
-  const DiagonalBackground({super.key, required this.child});
+  /// content is centred and limited to this width (null = full width)
+  final double? maxWidth;
+  const DiagonalBackground({super.key, required this.child, this.maxWidth = 760});
   @override
-  Widget build(BuildContext context) =>
-      SizedBox.expand(child: CustomPaint(painter: const _DiagonalBands(), child: child));
+  Widget build(BuildContext context) => SizedBox.expand(
+        child: CustomPaint(
+          painter: const _DiagonalBands(),
+          child: maxWidth == null
+              ? child
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth!), child: child),
+                ),
+        ),
+      );
 }
 
 class _DiagonalBands extends CustomPainter {
@@ -414,6 +437,40 @@ class _HomeScreenState extends State<HomeScreen> {
   int _i = 0;
 
   late final TrackingService _tracking;
+
+  Future<void> _confirmReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Reset the race?'),
+        content: const Text('This makes the race look like it never happened:\n\n'
+            '• race goes back to "waiting for start"\n'
+            '• all live positions are deleted\n'
+            "• every runner's pacer stats are cleared\n\n"
+            'Official results, friends, points and avatars are NOT touched.\n\n'
+            'Are you sure?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('YES, RESET'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await Backend.resetRace();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Race reset ✅')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reset failed: $e')));
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -478,6 +535,32 @@ class _HomeScreenState extends State<HomeScreen> {
           const GameTab(),
           const BoardTab(),
         ];
+        final wide = MediaQuery.of(context).size.width >= 600; // landscape phones, tablets
+        final dests = <(IconData, String)>[
+          (Icons.directions_run, 'Pacer'),
+          (profile == null ? Icons.how_to_reg : Icons.account_circle, profile == null ? 'Register' : 'Account'),
+          (Icons.group, 'Friends'),
+          (Icons.sports_esports, 'Game'),
+          (Icons.emoji_events, 'Podium'),
+        ];
+        final body = DiagonalBackground(maxWidth: _i == 0 ? null : 760, child: pages[_i]);
+        final rail = LayoutBuilder(
+          builder: (context, c) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: c.maxHeight),
+              child: IntrinsicHeight(
+                child: NavigationRail(
+                  backgroundColor: const Color(0xFFF2F8F4),
+                  indicatorColor: const Color(0xFFD9F0E7),
+                  selectedIndex: _i,
+                  onDestinationSelected: (v) => setState(() => _i = v),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [for (final d in dests) NavigationRailDestination(icon: Icon(d.$1), label: Text(d.$2))],
+                ),
+              ),
+            ),
+          ),
+        );
         return Scaffold(
           appBar: RaceAppBar(actions: [
             if (Backend.isAdmin)
@@ -486,28 +569,27 @@ class _HomeScreenState extends State<HomeScreen> {
                 tooltip: 'Upload official results',
                 onTap: () => showDialog(context: context, builder: (_) => const _SeedDialog()),
               ),
+            if (Backend.isAdmin)
+              _BarButton(
+                icon: Icons.restart_alt,
+                tooltip: 'Reset race (testing)',
+                onTap: _confirmReset,
+              ),
+            _BarButton(
+              icon: Icons.feedback_outlined,
+              tooltip: 'Send feedback',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeedbackScreen())),
+            ),
             _BarButton(icon: Icons.logout, tooltip: 'Log out', onTap: Backend.signOut),
           ]),
-          body: DiagonalBackground(child: pages[_i]),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _i,
-            onDestinationSelected: (v) => setState(() => _i = v),
-            destinations: [
-              const NavigationDestination(
-                  icon: Icon(Icons.directions_run), label: 'Pacer'),
-              NavigationDestination(
-                  icon: Icon(profile == null
-                      ? Icons.how_to_reg
-                      : Icons.account_circle),
-                  label: profile == null ? 'Register' : 'Account'),
-              const NavigationDestination(
-                  icon: Icon(Icons.group), label: 'Friends'),
-              const NavigationDestination(
-                  icon: Icon(Icons.sports_esports), label: 'Game'),
-              const NavigationDestination(
-                  icon: Icon(Icons.emoji_events), label: 'Podium'),
-            ],
-          ),
+          body: wide ? Row(children: [rail, const VerticalDivider(width: 1), Expanded(child: body)]) : body,
+          bottomNavigationBar: wide
+              ? null
+              : NavigationBar(
+                  selectedIndex: _i,
+                  onDestinationSelected: (v) => setState(() => _i = v),
+                  destinations: [for (final d in dests) NavigationDestination(icon: Icon(d.$1), label: d.$2)],
+                ),
         );
       },
     );
@@ -561,10 +643,8 @@ class RaceTab extends StatelessWidget {
     final km = t.distanceM / 1000;
     final pace =
         km > 0.05 ? fmtTime((t.elapsed / km).round()).substring(3) : '--:--';
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Center(
-          child: Text(fmtTime(t.elapsed),
-              style: Theme.of(context).textTheme.displayLarge)),
+    final head = <Widget>[
+      Center(child: Text(fmtTime(t.elapsed), style: Theme.of(context).textTheme.displayLarge)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         _Stat('${km.toStringAsFixed(2)}', 'km'),
@@ -574,23 +654,17 @@ class RaceTab extends StatelessWidget {
       const SizedBox(height: 12),
       _PositionCard(t),
       const SizedBox(height: 12),
-      RunMap(t.route),
-      const SizedBox(height: 12),
+    ];
+    final tail = <Widget>[
       if (t.error != null)
-        Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(t.error!, style: const TextStyle(color: Colors.red))),
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t.error!, style: const TextStyle(color: Colors.red))),
       _RaceStatus(t),
       const SizedBox(height: 8),
       if (Backend.isAdmin)
         FilledButton.icon(
           icon: Icon(t.race.state == 'running' ? Icons.stop : Icons.flag),
-          label: Text(t.race.state == 'running'
-              ? 'End race for everyone'
-              : 'Start race for everyone'),
-          onPressed: () => t.race.state == 'running'
-              ? Backend.endRace()
-              : Backend.startRace(),
+          label: Text(t.race.state == 'running' ? 'End race for everyone' : 'Start race for everyone'),
+          onPressed: () => t.race.state == 'running' ? Backend.endRace() : Backend.startRace(),
         ),
       if (t.race.state == 'running' && t.state == RunState.idle)
         FilledButton.tonalIcon(
@@ -598,25 +672,39 @@ class RaceTab extends StatelessWidget {
           label: const Text('Join race'),
           onPressed: t.start,
         ),
-      if (t.state == RunState.starting)
-        const Center(child: CircularProgressIndicator()),
+      if (t.state == RunState.starting) const Center(child: CircularProgressIndicator()),
       if (t.running)
-        OutlinedButton.icon(
-            icon: const Icon(Icons.stop),
-            label: const Text('Finish my run'),
-            onPressed: t.stop),
+        OutlinedButton.icon(icon: const Icon(Icons.stop), label: const Text('Finish my run'), onPressed: t.stop),
       const SizedBox(height: 8),
-      const Text(
-          'This time is just your pacer. Podium places use the official results.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12)),
+      const Text('This time is just your pacer. Podium places use the official results.',
+          textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
       if (t.running && t.profile == null)
         const Padding(
             padding: EdgeInsets.only(top: 16),
-            child: Text(
-                'Register your race number to see rivals and save your stats.',
-                textAlign: TextAlign.center)),
-    ]);
+            child: Text('Register your race number to see rivals and save your stats.', textAlign: TextAlign.center)),
+    ];
+    return LayoutBuilder(builder: (context, cons) {
+      if (cons.maxWidth < 700) {
+        // portrait / narrow: a single scrolling column
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          ...head,
+          RunMap(t.route),
+          const SizedBox(height: 12),
+          ...tail,
+        ]);
+      }
+      // landscape / wide: info on the left, a big map on the right
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 5, child: ListView(padding: const EdgeInsets.all(16), children: [...head, ...tail])),
+        Expanded(
+          flex: 6,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+            child: RunMap(t.route, height: max(220.0, cons.maxHeight - 32)),
+          ),
+        ),
+      ]);
+    });
   }
 }
 
@@ -874,7 +962,8 @@ class _FriendsTabState extends State<FriendsTab> {
 // ───────────── Run map (flutter_map + OpenStreetMap) ─────────────
 class RunMap extends StatefulWidget {
   final List<LatLng> route;
-  const RunMap(this.route, {super.key});
+  final double height;
+  const RunMap(this.route, {super.key, this.height = 260});
   @override
   State<RunMap> createState() => _RunMapState();
 }
@@ -882,55 +971,135 @@ class RunMap extends StatefulWidget {
 class _RunMapState extends State<RunMap> {
   final _c = MapController();
   bool _ready = false;
+  LatLng? _here; // where the phone is right now (even before the race)
+  Timer? _retry;
+  int _tries = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+    // permissions may be granted a moment later → retry a few times
+    _retry = Timer.periodic(const Duration(seconds: 3), (t) {
+      if (_here != null || ++_tries > 10) {
+        t.cancel();
+        return;
+      }
+      _locate();
+    });
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) _setHere(LatLng(last.latitude, last.longitude));
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 10)),
+      );
+      _setHere(LatLng(p.latitude, p.longitude));
+    } catch (_) {}
+  }
+
+  void _setHere(LatLng l) {
+    if (!mounted) return;
+    setState(() => _here = l);
+    if (_ready && widget.route.isEmpty) _c.move(l, 16);
+  }
 
   @override
   void didUpdateWidget(RunMap old) {
     super.didUpdateWidget(old);
-    if (_ready && widget.route.isNotEmpty)
-      _c.move(widget.route.last, _c.camera.zoom);
+    if (_ready && widget.route.isNotEmpty) _c.move(widget.route.last, _c.camera.zoom);
+  }
+
+  void _recenter() {
+    final f = widget.route.isNotEmpty ? widget.route.last : _here;
+    if (f != null && _ready) _c.move(f, 16);
+    _locate();
   }
 
   @override
   Widget build(BuildContext context) {
     final last = widget.route.isEmpty ? null : widget.route.last;
+    final focus = last ?? _here;
     return SizedBox(
-      height: 260,
+      height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: FlutterMap(
-          mapController: _c,
-          options: MapOptions(
-            initialCenter: last ??
-                const LatLng(44.8125, 20.4612), // Belgrade until first GPS fix
-            initialZoom: last == null ? 12 : 16,
-            onMapReady: () => _ready = true,
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'Domacki.hack',
+        child: Stack(children: [
+          FlutterMap(
+            mapController: _c,
+            options: MapOptions(
+              initialCenter: focus ?? const LatLng(44.8125, 20.4612), // Belgrade only until we know where you are
+              initialZoom: focus == null ? 12 : 16,
+              onMapReady: () {
+                _ready = true;
+                final f = widget.route.isNotEmpty ? widget.route.last : _here;
+                if (f != null) _c.move(f, 16);
+              },
             ),
-            if (widget.route.length > 1)
-              PolylineLayer(polylines: [
-                Polyline(
-                    points: widget.route,
-                    strokeWidth: 5,
-                    color: const Color(0xFF087F8C)),
-              ]),
-            if (last != null)
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'Domacki.hack',
+              ),
+              if (widget.route.length > 1)
+                PolylineLayer(polylines: [
+                  Polyline(points: widget.route, strokeWidth: 5, color: Colors.deepOrange),
+                ]),
               MarkerLayer(markers: [
-                Marker(
-                    point: last,
-                    width: 40,
-                    height: 40,
-                    child: const Icon(Icons.directions_run,
-                        color: Colors.blue, size: 32)),
+                if (last != null)
+                  Marker(
+                      point: last,
+                      width: 40,
+                      height: 40,
+                      child: const Icon(Icons.directions_run, color: Colors.blue, size: 32))
+                else if (_here != null)
+                  Marker(
+                    point: _here!,
+                    width: 22,
+                    height: 22,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E88E5),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6)],
+                      ),
+                    ),
+                  ),
               ]),
-            const RichAttributionWidget(attributions: [
-              TextSourceAttribution('© OpenStreetMap contributors')
-            ]),
-          ],
-        ),
+              const RichAttributionWidget(
+                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')]),
+            ],
+          ),
+          Positioned(
+            right: 8,
+            top: 8,
+            child: Material(
+              color: Colors.white,
+              elevation: 2,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _recenter,
+                child: const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(Icons.my_location, size: 22, color: Color(0xFF087F5B)),
+                ),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }

@@ -12,7 +12,13 @@ service cloud.firestore {
     match /clocks/{uid} { allow read, write: if signedIn() && request.auth.uid == uid; }
 
     // Profiles: public read (podium), each user writes only their own
-    match /users/{uid} { allow read: if true; allow write: if signedIn() && request.auth.uid == uid; }
+    match /users/{uid} {
+      allow read: if true;
+      allow write: if signedIn() && request.auth.uid == uid;
+      // admin may wipe the pacer stats when resetting a test race
+      allow update: if isAdmin()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['steps', 'distanceM', 'appSeconds']);
+    }
 
     // Unique 5-digit friend IDs (counter starts at 10 => first ID is 00010)
     match /counters/{doc} {
@@ -54,10 +60,18 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.fromUid == request.auth.uid;
     }
 
+    // Feedback: users create/read/edit/delete their own; the admin can read everything
+    match /feedback/{id} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if signedIn() && (resource == null || resource.data.uid == request.auth.uid || isAdmin());
+      allow update, delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Live race positions (one doc per runner per race)
     match /races/{raceId}/live/{uid} {
       allow read: if signedIn();
       allow write: if signedIn() && request.auth.uid == uid;
+      allow delete: if isAdmin(); // race reset
     }
   }
 }

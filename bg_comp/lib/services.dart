@@ -450,6 +450,41 @@ class Backend {
     return server - ((t0 + t1) ~/ 2);
   }
 
+  /// ADMIN (testing): makes the race look like it never happened –
+  /// race back to "waiting", live positions deleted, every runner's pacer stats cleared.
+  static Future<void> resetRace() async {
+    final raceRef = _fs.collection('meta').doc('race');
+    final cur = await raceRef.get();
+    final ts = (cur.data()?['startedAt'] as Timestamp?)?.millisecondsSinceEpoch;
+    await raceRef.set({'state': 'idle', 'resetAt': FieldValue.serverTimestamp()}); // drops startedAt
+    await Future.delayed(const Duration(seconds: 2)); // let the phones stop tracking first
+    if (ts != null) {
+      final live = await _fs.collection('races').doc('$ts').collection('live').get();
+      await _commitInChunks(live.docs.map((d) => d.reference).toList(), delete: true);
+    }
+    final users = await _fs.collection('users').where('distanceM', isGreaterThan: 0).get();
+    await _commitInChunks(users.docs.map((d) => d.reference).toList(), data: {
+      'steps': FieldValue.delete(),
+      'distanceM': FieldValue.delete(),
+      'appSeconds': FieldValue.delete(),
+    });
+  }
+
+  static Future<void> _commitInChunks(List<DocumentReference<Map<String, dynamic>>> refs,
+      {bool delete = false, Map<String, dynamic>? data}) async {
+    for (var i = 0; i < refs.length; i += 400) {
+      final b = _fs.batch();
+      for (final r in refs.skip(i).take(400)) {
+        if (delete) {
+          b.delete(r);
+        } else {
+          b.update(r, data!);
+        }
+      }
+      await b.commit();
+    }
+  }
+
   /// Live view of the signed-in user's document (null = not registered yet)
   static Stream<Map<String, dynamic>?> profileStream() {
     final u = _auth.currentUser;
@@ -611,8 +646,24 @@ class TrackingService extends ChangeNotifier {
       _handledRace = id;
       start(); // auto-join (also for people who open the app late)
     } else if (r.state != 'running' && running) {
-      stop();
+      stop().then((_) {
+        if (race.state == 'idle') _resetLocal();
+      });
+    } else if (r.state == 'idle') {
+      _resetLocal();
     }
+    notifyListeners();
+  }
+
+  /// race was reset by the admin → forget everything from it
+  void _resetLocal() {
+    elapsed = 0;
+    steps = 0;
+    distanceM = 0;
+    route.clear();
+    feed.clear();
+    positions = null;
+    error = null;
     notifyListeners();
   }
 
@@ -797,7 +848,7 @@ class TrackingService extends ChangeNotifier {
     await _cleanup();
     state = RunState.idle;
     notifyListeners();
-    if (profile != null) {
+    if (profile != null && race.state != 'idle') {
       try {
         await Backend.updateProgress(steps, distanceM, elapsed);
       } catch (_) {}

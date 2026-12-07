@@ -350,46 +350,62 @@ class Q {
 }
 
 const quizPool = <Q>[
-  Q('The 2026 race in our results is which edition of the Belgrade Marathon?', ['39th', '29th', '35th', '42nd']),
-  Q('Who won the men\'s race at the 2026 Belgrade Marathon?',
-      ['Gada Gemsisa Gudeta', 'Dario Ivanovski', 'Johana Erot', 'Donald Kimaru Biwott']),
-  Q('Who won the women\'s race at the 2026 Belgrade Marathon?',
-      ['Eden Alemu Dadi', 'Ruth Chepkoech', 'Caroline Chebichi', 'Gadise Eshetu Gudeta']),
-  Q('What was the men\'s winning chip time in 2026?', ['02:09:10', '02:05:30', '02:14:44', '02:19:00']),
-  Q('Which country does the 2026 women\'s winner, Eden Alemu Dadi, represent?',
-      ['Ethiopia', 'Kenya', 'Serbia', 'Croatia']),
-  Q('Which country had the most finishers in the 2026 marathon?', ['Serbia', 'Russia', 'Great Britain', 'France']),
-  Q('How many runners finished the 2026 marathon (men and women together)?',
-      ['1,647', '1,247', '2,086', '987']),
-  Q('How many people are in the official 2026 marathon results list (finishers, DNF, DSQ and DNS)?',
-      ['2,086', '1,647', '2,500', '1,388']),
-  Q('How many women finished the 2026 marathon?', ['259', '332', '187', '412']),
-  Q('How many men finished the 2026 marathon?', ['1,388', '1,647', '1,102', '1,550']),
-  Q('The men\'s runner-up, Dario Ivanovski, comes from which country?',
-      ['North Macedonia', 'Kenya', 'Bosnia and Herzegovina', 'Serbia']),
-  Q('Who was the fastest Serbian woman in the 2026 marathon?',
-      ['Jovana Stelkić', 'Sanja Strakušek', 'Tijana Kabić', 'Nevena Maksimović']),
-  Q('Who was the fastest Serbian man in the 2026 marathon?',
-      ['Đuro Borbelj', 'Miloš Dragović', 'Milan Petrović', 'Victor Rogulenko']),
-  Q('What is the earliest birth year among the 2026 finishers?', ['1943', '1950', '1938', '1956']),
-  Q('What is the latest birth year among the 2026 finishers?', ['2009', '2005', '2012', '2007']),
-  Q('Roughly how many different countries are represented by the 2026 finishers?', ['62', '48', '75', '36']),
-  Q('How many women ran the 2026 marathon in under 3 hours?', ['7', '12', '3', '20']),
-  Q('How many men ran the 2026 marathon in under 3 hours?', ['45', '30', '75', '12']),
-  Q('How many men finished under 2 hours 10 minutes in 2026?', ['3', '1', '5', '8']),
-  Q('In race results, DNF stands for…',
-      ['Did Not Finish', 'Did Not Fall', 'Dropped Near Finish', 'Delayed, Not Finished']),
-  Q('In race results, DNS stands for…', ['Did Not Start', 'Did Not Sprint', 'Delayed Start', 'Did Not Sign']),
-  Q('In race results, DSQ stands for…',
-      ['Disqualified', 'Delayed Start Qualifier', 'Did Not Qualify', 'Disabled, Slow, Quit']),
-  Q('Official "chip time" is measured from…',
-      ['When you cross the start mat', 'The starting gun', 'When you leave home', 'The first water station']),
+  Q('In which year was the first modern Belgrade Marathon held?', ['1988', '1990', '1982', '1995']),
+  Q('On which date did the first modern Belgrade Marathon take place?',
+      ['8 May 1988', '1 January 1990', '17 April 1999', '23 March 1982']),
+  Q('In which month is the Belgrade Marathon usually held?', ['April', 'October', 'July', 'December']),
+  Q('The Belgrade Marathon revived a race first run in 1910. Between which places did that race go?',
+      ['Obrenovac to Belgrade', 'Smederevo to Belgrade', 'Pančevo to Novi Sad', 'Kalemegdan to Avala']),
+  Q('The 1910 "Great Walking Race" ended in which Belgrade park?',
+      ['Košutnjak', 'Kalemegdan', 'Ada Ciganlija', 'Tašmajdan']),
+  Q('Who won the 1910 race that inspired the marathon? (He was a bookstore owner.)',
+      ['Aleksandar Popović', 'Rifat Zilkić', 'Dragan Isailović', 'Brana Radović']),
+  Q('How many people took part in the 1910 Obrenovac–Belgrade race?', ['97', '45', '150', '210']),
+  Q('Who, together with athletics trainer Brana Radović, launched the first modern Belgrade Marathon? (He was a Radio Studio B journalist.)',
+      ['Đoka Vještica', 'Dejan Nikolić', 'Rifat Zilkić', 'Fred Lebow']),
+  Q('Who won the very first modern Belgrade Marathon in 1988?',
+      ['Rifat Zilkić', 'Dragan Isailović', 'Joseph Nzau', 'Albert Rop']),
+  Q("Who won the men's race at the 2016 Belgrade Marathon?",
+      ['Albert Rop (Kenya)', 'Stephen Katam (Kenya)', 'Silas Sang (Kenya)', 'Isaac Kiprop (Kenya)']),
+  Q('Which edition of the Belgrade Marathon was held in 2016?', ['29th', '25th', '31st', '33rd']),
+  Q('Which edition of the Belgrade Marathon was held in 2026?', ['39th', '29th', '35th', '42nd']),
+  Q('What made the 1999 Belgrade Marathon unique?',
+      ['It was held as a group run during the NATO bombing', 'It was run entirely at night', 'Only women were allowed to enter', 'It was run backwards']),
+  Q('Which slogan did the 1999 wartime marathon run under?',
+      ['Stop the War – Run the World', 'Run Belgrade Run', 'Faster, Higher, Stronger', 'Peace Through Sport']),
+  Q('Since 1990 the Belgrade Marathon has had which standard length?', ['42.195 km', '40 km', '46.7 km', '23 km']),
+  Q('In which year was the Belgrade Marathon cancelled because of the COVID-19 pandemic?',
+      ['2020', '2019', '2021', '2022']),
+  Q('In 2021 the Belgrade Marathon was held in which month?', ['June', 'April', 'October', 'December']),
+  Q('Which race around the Belgrade Fortress has been organised by the same team since 1996?',
+      ['Belgrade Race Through History', 'Danube Dash', 'Kalemegdan Cup', 'Sava Sprint']),
+  Q("Belgrade's unique children's marathon has traditionally been run in which place?",
+      ['The Belgrade Zoo', 'Ada Ciganlija', 'Tašmajdan Park', 'Sava Centar']),
+  Q('Besides the full marathon, which races are part of the Belgrade Marathon event?',
+      ['Half marathon and 10K', 'A 100 km ultra', 'A triathlon', 'A cycling stage']),
+  Q('In 1989 the race started and finished in front of which building?',
+      ['The Federal Parliament', 'Belgrade Fortress', 'The National Theatre', 'Ušće Tower']),
+  Q('In which year did Belgrade declare the marathon an event of special importance for the city?',
+      ['2003', '1988', '1999', '2015']),
+  Q("Which country has produced the most men's winners in Belgrade Marathon history (as of 2025)?",
+      ['Kenya', 'Ethiopia', 'Serbia', 'Tanzania']),
+  Q("Until 2026 the men's course record was 2:10:54. In which year was it set?",
+      ['2006', '2012', '1998', '2019']),
+  Q('The founder of which famous marathon visited Belgrade in 1989?',
+      ['New York Marathon', 'Boston Marathon', 'London Marathon', 'Berlin Marathon']),
+  Q('In 2024, roughly how many people ran in all races of the Belgrade Marathon combined?',
+      ['13,000', '3,000', '50,000', '500']),
+  Q('The marathon race was first run at the modern Olympic Games in which city (1896)?',
+      ['Athens', 'Paris', 'London', 'Rome']),
+  Q('The marathon legend says a soldier ran from Marathon to Athens to announce victory over which empire?',
+      ['Persia', 'Rome', 'Ottoman', 'Egypt']),
   Q('How long is a marathon?', ['42.195 km', '40 km', '42.5 km', '45.195 km']),
   Q('Which two rivers meet in Belgrade?',
       ['Sava and Danube', 'Drina and Morava', 'Tisa and Danube', 'Sava and Kolubara']),
-  Q('What race number did the 2026 men\'s winner wear?', ['9', '1', '24', '13']),
-  Q('The 2026 men\'s third place, Johana Erot, runs for which country?',
-      ['Kenya', 'Ethiopia', 'Serbia', 'Bahamas']),
+  Q('In race results, DNF stands for…',
+      ['Did Not Finish', 'Did Not Fall', 'Dropped Near Finish', 'Delayed, Not Finished']),
+  Q('Official "chip time" is measured from…',
+      ['When you cross the start mat', 'The starting gun', 'When you leave home', 'The first water station']),
 ];
 
 class _Item {
@@ -841,99 +857,127 @@ class _AvatarEditorScreenState extends State<AvatarEditorScreen> {
     );
   }
 
+  Widget _canvas(double side) => Container(
+        width: side,
+        height: side,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8)],
+        ),
+        child: GestureDetector(
+          onTapDown: (d) {
+            _snapshot();
+            _apply(d.localPosition, side);
+          },
+          onPanStart: (d) {
+            _snapshot();
+            _apply(d.localPosition, side);
+          },
+          onPanUpdate: (d) => _apply(d.localPosition, side),
+          child: CustomPaint(painter: _PixelPainter(_px, _grid)),
+        ),
+      );
+
+  Widget _palette() => Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+        _swatch(0),
+        for (final p in kPaints) _swatch(p.id),
+      ]);
+
+  Widget _tools() => Wrap(alignment: WrapAlignment.center, children: [
+        IconButton.filledTonal(
+          tooltip: 'Pencil',
+          isSelected: !_fill,
+          icon: const Icon(Icons.edit),
+          onPressed: () => setState(() => _fill = false),
+        ),
+        IconButton.filledTonal(
+          tooltip: 'Fill bucket',
+          isSelected: _fill,
+          icon: const Icon(Icons.format_color_fill),
+          onPressed: () => setState(() => _fill = true),
+        ),
+        IconButton(
+          tooltip: 'Undo',
+          icon: const Icon(Icons.undo),
+          onPressed: _undo.isEmpty ? null : () => setState(() => _px = _undo.removeLast()),
+        ),
+        IconButton(
+          tooltip: 'Clear',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () {
+            _snapshot();
+            setState(() => _px = List.filled(kAvatarSide * kAvatarSide, 0));
+          },
+        ),
+        IconButton(
+          tooltip: 'Grid',
+          icon: Icon(_grid ? Icons.grid_on : Icons.grid_off),
+          onPressed: () => setState(() => _grid = !_grid),
+        ),
+      ]);
+
+  Widget _saveBar() => Row(children: [
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () async {
+                  await GameStore.clearAvatar();
+                  AvatarCache.invalidate(GameStore.uid);
+                  if (mounted) {
+                    _snack(context, 'Back to the default emoji');
+                    Navigator.pop(context);
+                  }
+                },
+          child: const Text('Use emoji'),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'SAVING…' : 'SAVE AVATAR')),
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: _gameBar('MY AVATAR'),
       body: DiagonalBackground(
+        maxWidth: 1100,
         child: !_ready
             ? const Center(child: CircularProgressIndicator())
             : LayoutBuilder(builder: (context, cons) {
+                // landscape: canvas on the left, colours / tools / save on the right
+                if (cons.maxWidth > cons.maxHeight * 1.15) {
+                  final side = min(cons.maxHeight - 24, cons.maxWidth * 0.5).clamp(140.0, 520.0).toDouble();
+                  return Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      _canvas(side),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(children: [
+                            _palette(),
+                            const SizedBox(height: 8),
+                            _tools(),
+                            const SizedBox(height: 12),
+                            _saveBar(),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                  );
+                }
                 final side = min(cons.maxWidth - 24, cons.maxHeight - 250).clamp(160.0, 420.0).toDouble();
                 return Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(children: [
-                    Center(
-                      child: Container(
-                        width: side,
-                        height: side,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8)],
-                        ),
-                        child: GestureDetector(
-                          onTapDown: (d) {
-                            _snapshot();
-                            _apply(d.localPosition, side);
-                          },
-                          onPanStart: (d) {
-                            _snapshot();
-                            _apply(d.localPosition, side);
-                          },
-                          onPanUpdate: (d) => _apply(d.localPosition, side),
-                          child: CustomPaint(painter: _PixelPainter(_px, _grid)),
-                        ),
-                      ),
-                    ),
+                    Center(child: _canvas(side)),
                     const SizedBox(height: 10),
-                    Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-                      _swatch(0),
-                      for (final p in kPaints) _swatch(p.id),
-                    ]),
+                    _palette(),
                     const SizedBox(height: 6),
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      IconButton.filledTonal(
-                        tooltip: 'Pencil',
-                        isSelected: !_fill,
-                        icon: const Icon(Icons.edit),
-                        onPressed: () => setState(() => _fill = false),
-                      ),
-                      IconButton.filledTonal(
-                        tooltip: 'Fill bucket',
-                        isSelected: _fill,
-                        icon: const Icon(Icons.format_color_fill),
-                        onPressed: () => setState(() => _fill = true),
-                      ),
-                      IconButton(
-                        tooltip: 'Undo',
-                        icon: const Icon(Icons.undo),
-                        onPressed: _undo.isEmpty ? null : () => setState(() => _px = _undo.removeLast()),
-                      ),
-                      IconButton(
-                        tooltip: 'Clear',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () {
-                          _snapshot();
-                          setState(() => _px = List.filled(kAvatarSide * kAvatarSide, 0));
-                        },
-                      ),
-                      IconButton(
-                        tooltip: 'Grid',
-                        icon: Icon(_grid ? Icons.grid_on : Icons.grid_off),
-                        onPressed: () => setState(() => _grid = !_grid),
-                      ),
-                    ]),
+                    _tools(),
                     const Spacer(),
-                    Row(children: [
-                      TextButton(
-                        onPressed: _saving
-                            ? null
-                            : () async {
-                                await GameStore.clearAvatar();
-                                AvatarCache.invalidate(GameStore.uid);
-                                if (context.mounted) {
-                                  _snack(context, 'Back to the default emoji');
-                                  Navigator.pop(context);
-                                }
-                              },
-                        child: const Text('Use emoji'),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton(
-                            onPressed: _saving ? null : _save, child: Text(_saving ? 'SAVING…' : 'SAVE AVATAR')),
-                      ),
-                    ]),
+                    _saveBar(),
                   ]),
                 );
               }),
