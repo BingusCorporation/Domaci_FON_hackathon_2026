@@ -34,6 +34,26 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid in resource.data.members;
     }
 
+    // ── Minigame economy ──
+    // Wallet (points, challenge points, owned paints): private to its owner
+    match /wallets/{uid} { allow read, write: if signedIn() && request.auth.uid == uid; }
+
+    // Pixel-art avatars: everyone signed in can see them, only the owner can change theirs
+    match /avatars/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Challenges sent to friends (one document per recipient)
+    match /challenges/{id} {
+      allow read: if signedIn() && (resource == null || request.auth.uid in resource.data.members);
+      allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid
+                    && request.resource.data.status == 'pending';
+      allow update: if signedIn() && resource.data.toUid == request.auth.uid
+                    && request.resource.data.status in ['accepted', 'declined'];
+      allow delete: if signedIn() && resource.data.fromUid == request.auth.uid;
+    }
+
     // Live race positions (one doc per runner per race)
     match /races/{raceId}/live/{uid} {
       allow read: if signedIn();

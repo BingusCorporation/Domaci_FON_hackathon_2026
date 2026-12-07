@@ -5,12 +5,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart' hide Path;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart' hide Path; // latlong2 has its own Path<T> that clashes with Flutter's
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import 'game.dart';
 import 'services.dart';
 
 const _avatars = ['🦊', '🐢', '🐇', '🦁', '🐺', '🦄', '🐼', '🐯'];
@@ -474,6 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ? const Center(child: CircularProgressIndicator())
               : AccountTab(profile: profile),
           const FriendsTab(),
+          const GameTab(),
           const BoardTab(),
         ];
         return Scaffold(
@@ -500,6 +502,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: profile == null ? 'Register' : 'Account'),
               const NavigationDestination(
                   icon: Icon(Icons.group), label: 'Friends'),
+              const NavigationDestination(
+                  icon: Icon(Icons.sports_esports), label: 'Game'),
               const NavigationDestination(
                   icon: Icon(Icons.emoji_events), label: 'Podium'),
             ],
@@ -651,8 +655,8 @@ class _PositionCard extends StatelessWidget {
         : max(0.0, t.distanceM - r.distanceM);
     return ListTile(
       dense: true,
-      leading: Text(avatarFor(r.bib ?? r.uid.hashCode),
-          style: const TextStyle(fontSize: 24)),
+      leading: AvatarView(
+          uid: r.uid, fallback: avatarFor(r.bib ?? r.uid.hashCode), size: 34),
       title: Text('$label ${r.name}'),
       subtitle: Text('${t.gapText(d)} ${ahead ? 'ahead' : 'behind'}'),
     );
@@ -840,8 +844,8 @@ class _FriendsTabState extends State<FriendsTab> {
                 child: Text('No friends yet – share your ID!')),
           for (final f in friends)
             ListTile(
-              leading: Text(avatarFor(f.otherId(me)),
-                  style: const TextStyle(fontSize: 28)),
+              leading: AvatarView(
+                  uid: f.otherUid(me), fallback: avatarFor(f.otherId(me)), size: 40),
               title: Text(nm(f)),
               subtitle: Text(_live(t, f.otherUid(me)) ?? '#${f.otherId(me)}'),
               trailing: IconButton(
@@ -1093,8 +1097,8 @@ class _AccountTabState extends State<AccountTab> {
       Card(
         child: Column(children: [
           ListTile(
-            leading:
-                Text(avatarFor(p['bib']), style: const TextStyle(fontSize: 40)),
+            leading: AvatarView(
+                uid: Backend.uid, fallback: avatarFor(p['bib']), size: 48),
             title: Text('${p['name']}',
                 style: Theme.of(context).textTheme.titleLarge),
             subtitle: Text('✅ Verified · #${p['bib']} · ${p['nat'] ?? ''}'),
@@ -1171,7 +1175,7 @@ class _BoardTabState extends State<BoardTab> {
               if (!s.hasData)
                 return const Center(child: CircularProgressIndicator());
               final docs = s.data!.docs
-                  .map((d) => d.data())
+                  .map((d) => {...d.data(), 'uid': d.id})
                   .where((d) => _g == 'ALL' || d['gender'] == _g)
                   .toList();
               if (docs.isEmpty)
@@ -1187,8 +1191,14 @@ class _BoardTabState extends State<BoardTab> {
                   return ListTile(
                     leading: Text(i < 3 ? medals[i] : '${i + 1}',
                         style: const TextStyle(fontSize: 28)),
-                    title: Text(
-                        '${avatarFor(d['bib'])} ${d['name']}  #${d['bib']}'),
+                    title: Row(children: [
+                      AvatarView(
+                          uid: '${d['uid']}',
+                          fallback: avatarFor(d['bib']),
+                          size: 30),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('${d['name']}  #${d['bib']}')),
+                    ]),
                     subtitle: Text(
                         'Official #${d['overallPlace']} overall · #${d['place']} ${d['gender'] == 'F' ? 'W' : 'M'}$app'),
                     trailing: Text('${d['chipTime']}',
